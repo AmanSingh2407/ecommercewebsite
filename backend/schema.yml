@@ -1,0 +1,3200 @@
+openapi: 3.0.3
+info:
+  title: Multi-Tenant E-commerce API
+  version: 1.0.0
+  description: API documentation for the Multi-Tenant E-commerce SaaS Platform.
+paths:
+  /api/v1/accounts/addresses/:
+    get:
+      operationId: v1_accounts_addresses_list
+      description: |-
+        Lists all saved addresses for the authenticated user, or creates a new one.
+        Ownership is strictly enforced from request.user.
+      tags:
+      - Accounts - Addresses
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Address'
+          description: ''
+    post:
+      operationId: v1_accounts_addresses_create
+      description: |-
+        Lists all saved addresses for the authenticated user, or creates a new one.
+        Ownership is strictly enforced from request.user.
+      tags:
+      - Accounts - Addresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Address'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Address'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Address'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+  /api/v1/accounts/addresses/{id}/:
+    get:
+      operationId: v1_accounts_addresses_retrieve
+      description: Retrieves, updates, or deletes a specific address owned by the
+        authenticated user.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Addresses
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    put:
+      operationId: v1_accounts_addresses_update
+      description: Retrieves, updates, or deletes a specific address owned by the
+        authenticated user.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Addresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Address'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Address'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Address'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    patch:
+      operationId: v1_accounts_addresses_partial_update
+      description: Retrieves, updates, or deletes a specific address owned by the
+        authenticated user.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Addresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAddress'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+    delete:
+      operationId: v1_accounts_addresses_destroy
+      description: Retrieves, updates, or deletes a specific address owned by the
+        authenticated user.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Addresses
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/accounts/change-password/:
+    post:
+      operationId: v1_accounts_change_password_create
+      description: |-
+        Allows an authenticated user to change their password.
+        Invalidates outstanding JWT sessions upon successful update.
+      tags:
+      - Accounts - Password Management
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ChangePassword'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: Password changed successfully.
+  /api/v1/accounts/forgot-password/:
+    post:
+      operationId: v1_accounts_forgot_password_create
+      description: |-
+        Generates a secure password reset token and dispatches reset instructions.
+        Prevents email enumeration by returning a generic success message.
+      tags:
+      - Accounts - Password Management
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: If an active account exists with that email, a password reset
+            link has been sent.
+  /api/v1/accounts/google/:
+    post:
+      operationId: v1_accounts_google_create
+      description: |-
+        Authenticates or registers a customer using Google OAuth 2.0 ID Token.
+        Validates token signature and issuer against Google's tokeninfo endpoint,
+        links existing accounts safely by verified email, and returns MindManthan JWT tokens.
+      tags:
+      - Accounts - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleAuth'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/GoogleAuth'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/GoogleAuth'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: Google authentication successful. Returns JWT access & refresh
+            tokens.
+        '400':
+          description: Invalid or expired Google ID token.
+  /api/v1/accounts/login/:
+    post:
+      operationId: v1_accounts_login_create
+      description: |-
+        Authenticates user with email and password.
+        Enforces account status (active/suspended/blocked) and temporary lockout.
+        Returns access token, refresh token, and user roles.
+      tags:
+      - Accounts - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomTokenObtainPair'
+          description: ''
+  /api/v1/accounts/login/otp/:
+    post:
+      operationId: v1_accounts_login_otp_create
+      description: |-
+        Step 1 of Two-Step Login: Verifies email & password credentials,
+        validates that the user holds a verified phone number, and dispatches a 6-digit OTP challenge.
+        Does NOT issue final JWT tokens.
+      tags:
+      - Accounts - Two-Step Login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginOTPChallengeInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginOTPChallengeInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginOTPChallengeInput'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginOTPChallengeResponse'
+          description: OTP challenge generated. Enter OTP in Step 2.
+        '400':
+          description: Invalid credentials or phone not verified.
+  /api/v1/accounts/login/otp/resend/:
+    post:
+      operationId: v1_accounts_login_otp_resend_create
+      description: |-
+        Resends a new 6-digit OTP code for an active login challenge.
+        Enforces a strict 60-second cooldown between resend requests.
+      tags:
+      - Accounts - Two-Step Login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginOTPResend'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginOTPResend'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginOTPResend'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginOTPChallengeResponse'
+          description: New OTP dispatched to verified phone.
+        '400':
+          description: Cooldown active or challenge expired.
+  /api/v1/accounts/login/otp/verify/:
+    post:
+      operationId: v1_accounts_login_otp_verify_create
+      description: |-
+        Step 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.
+        Enforces maximum 5 attempts. Issues final JWT access and refresh tokens upon success.
+      tags:
+      - Accounts - Two-Step Login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginOTPVerify'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginOTPVerify'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginOTPVerify'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: OTP verified successfully. Final JWT access and refresh tokens
+            returned.
+        '400':
+          description: Invalid OTP code or expired challenge.
+  /api/v1/accounts/logout/:
+    post:
+      operationId: v1_accounts_logout_create
+      description: Logs out the user by blacklisting their provided refresh token.
+      tags:
+      - Accounts - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh:
+                  type: string
+              required:
+              - refresh
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: Logout successful.
+  /api/v1/accounts/otp/send/:
+    post:
+      operationId: v1_accounts_otp_send_create
+      description: |-
+        Generates and dispatches a 6-digit numeric OTP code to the user's phone.
+        Enforces a strict 60-second cooldown between requests.
+      tags:
+      - Accounts - Phone OTP Verification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendPhoneOTP'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SendPhoneOTP'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SendPhoneOTP'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendPhoneOTP'
+          description: ''
+  /api/v1/accounts/otp/verify/:
+    post:
+      operationId: v1_accounts_otp_verify_create
+      description: |-
+        Validates a 6-digit OTP code against the secure hashed cache.
+        Enforces a maximum of 3 failed attempts before token invalidation.
+      tags:
+      - Accounts - Phone OTP Verification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPhoneOTP'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VerifyPhoneOTP'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VerifyPhoneOTP'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyPhoneOTP'
+          description: ''
+  /api/v1/accounts/profile/:
+    get:
+      operationId: v1_accounts_profile_retrieve
+      description: |-
+        Retrieves or updates the authenticated user's profile.
+        Returns contact details and active assigned roles.
+      tags:
+      - Accounts - Profile
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+          description: ''
+    put:
+      operationId: v1_accounts_profile_update
+      description: |-
+        Retrieves or updates the authenticated user's profile.
+        Returns contact details and active assigned roles.
+      tags:
+      - Accounts - Profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfile'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UserProfile'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserProfile'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+          description: ''
+    patch:
+      operationId: v1_accounts_profile_partial_update
+      description: |-
+        Retrieves or updates the authenticated user's profile.
+        Returns contact details and active assigned roles.
+      tags:
+      - Accounts - Profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUserProfile'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUserProfile'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUserProfile'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+          description: ''
+  /api/v1/accounts/register/:
+    post:
+      operationId: v1_accounts_register_create
+      description: |-
+        Public customer registration endpoint.
+        Creates a new customer identity without multi-tenant constraints.
+        Dispatches email verification token upon creation.
+      tags:
+      - Accounts - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Register'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+          description: ''
+  /api/v1/accounts/resend-verification/:
+    post:
+      operationId: v1_accounts_resend_verification_create
+      description: |-
+        Dispatches a new email verification link to an unverified user.
+        Always returns 200 OK with a generic message to prevent account enumeration.
+      tags:
+      - Accounts - Email Verification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendEmailVerification'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResendEmailVerification'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResendEmailVerification'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResendEmailVerification'
+          description: ''
+  /api/v1/accounts/reset-password/:
+    post:
+      operationId: v1_accounts_reset_password_create
+      description: Validates a cryptographic reset token and sets a new password.
+      tags:
+      - Accounts - Password Management
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: Password reset successful.
+  /api/v1/accounts/staff/:
+    get:
+      operationId: v1_accounts_staff_list
+      description: |-
+        List all staff members or onboard a new staff user with assigned dynamic roles.
+        Restricted to Store Administrators.
+      tags:
+      - Accounts - Staff Management
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffUser'
+          description: ''
+    post:
+      operationId: v1_accounts_staff_create
+      description: |-
+        List all staff members or onboard a new staff user with assigned dynamic roles.
+        Restricted to Store Administrators.
+      tags:
+      - Accounts - Staff Management
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StaffCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StaffCreate'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+          description: ''
+  /api/v1/accounts/staff/{id}/:
+    get:
+      operationId: v1_accounts_staff_member_retrieve
+      description: |-
+        Retrieve, update, or soft-deactivate a staff member.
+        Enforces Store Owner protection rules.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Staff Management
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+          description: ''
+    patch:
+      operationId: v1_accounts_staff_member_update
+      description: |-
+        Retrieve, update, or soft-deactivate a staff member.
+        Enforces Store Owner protection rules.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Staff Management
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStaffUpdate'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUser'
+          description: ''
+    delete:
+      operationId: v1_accounts_staff_member_delete
+      description: |-
+        Retrieve, update, or soft-deactivate a staff member.
+        Enforces Store Owner protection rules.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Accounts - Staff Management
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: Staff user deactivated.
+  /api/v1/accounts/token/refresh/:
+    post:
+      operationId: v1_accounts_token_refresh_create
+      description: Refreshes an expired JWT access token using a valid refresh token.
+      tags:
+      - Accounts - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/v1/accounts/verify-email/:
+    get:
+      operationId: v1_accounts_verify_email_retrieve
+      description: |-
+        Validates a cryptographic email verification token and marks user's email as verified.
+        Supports GET query parameters (?token=...) or POST body ({"token": ...}).
+      tags:
+      - Accounts - Email Verification
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyEmail'
+          description: ''
+    post:
+      operationId: v1_accounts_verify_email_create
+      description: |-
+        Validates a cryptographic email verification token and marks user's email as verified.
+        Supports GET query parameters (?token=...) or POST body ({"token": ...}).
+      tags:
+      - Accounts - Email Verification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmail'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VerifyEmail'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VerifyEmail'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyEmail'
+          description: ''
+  /api/v1/authorization/me/permissions/:
+    get:
+      operationId: v1_authorization_me_permissions_retrieve
+      description: |-
+        Returns the currently authenticated user's active roles and aggregated permissions.
+        Used by frontend clients to adapt UI buttons and navigation dynamically.
+      tags:
+      - Authorization - Self
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyEffectivePermissions'
+          description: ''
+  /api/v1/authorization/permissions/:
+    get:
+      operationId: v1_authorization_permissions_list
+      description: |-
+        List all granular system permissions.
+        Supports filtering by module via query parameter `?module=catalog`.
+      tags:
+      - Authorization - Permissions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Permission'
+          description: ''
+  /api/v1/authorization/roles/:
+    get:
+      operationId: v1_authorization_roles_list
+      description: |-
+        List all available roles or create a new custom role.
+        - Requires 'authorization.role.view' to list.
+        - Requires 'authorization.role.create' to create.
+      tags:
+      - Authorization - Roles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Role'
+          description: ''
+    post:
+      operationId: v1_authorization_roles_create
+      description: |-
+        List all available roles or create a new custom role.
+        - Requires 'authorization.role.view' to list.
+        - Requires 'authorization.role.create' to create.
+      tags:
+      - Authorization - Roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Role'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Role'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Role'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+          description: ''
+  /api/v1/authorization/roles/{id}/:
+    get:
+      operationId: v1_authorization_roles_retrieve
+      description: |-
+        Retrieve, update, or delete a role.
+        System roles cannot be deleted or have their unique code altered.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Authorization - Roles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDetail'
+          description: ''
+    put:
+      operationId: v1_authorization_roles_update
+      description: |-
+        Retrieve, update, or delete a role.
+        System roles cannot be deleted or have their unique code altered.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Authorization - Roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleDetail'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RoleDetail'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RoleDetail'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDetail'
+          description: ''
+    patch:
+      operationId: v1_authorization_roles_partial_update
+      description: |-
+        Retrieve, update, or delete a role.
+        System roles cannot be deleted or have their unique code altered.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Authorization - Roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRoleDetail'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedRoleDetail'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedRoleDetail'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDetail'
+          description: ''
+    delete:
+      operationId: v1_authorization_roles_destroy
+      description: |-
+        Retrieve, update, or delete a role.
+        System roles cannot be deleted or have their unique code altered.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Authorization - Roles
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/authorization/roles/{role_id}/permissions/:
+    post:
+      operationId: v1_authorization_roles_permissions_create
+      description: |-
+        Synchronizes permissions assigned to a specific role.
+        Replaces existing role permissions with the provided list of permission codes.
+      parameters:
+      - in: path
+        name: role_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - Authorization - Roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolePermissionAssign'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RolePermissionAssign'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RolePermissionAssign'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDetail'
+          description: ''
+  /api/v1/authorization/users/{user_id}/roles/:
+    get:
+      operationId: v1_authorization_users_roles_list
+      description: List all role assignments for a specific user.
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Authorization - User Roles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserRoleAssignment'
+          description: ''
+  /api/v1/authorization/users/{user_id}/roles/{role_id}/:
+    delete:
+      operationId: v1_authorization_users_roles_destroy
+      description: |-
+        Revokes/deactivates a role from a user.
+        Protects against removing the last active Store Owner.
+      parameters:
+      - in: path
+        name: role_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Authorization - User Roles
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          description: Role revoked successfully.
+  /api/v1/authorization/users/{user_id}/roles/assign/:
+    post:
+      operationId: v1_authorization_users_roles_assign_create
+      description: |-
+        Assigns a dynamic role to a user.
+        Enforces security rules (e.g. Store Owner assignment protection).
+      parameters:
+      - in: path
+        name: user_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Authorization - User Roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRoleAssignInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UserRoleAssignInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserRoleAssignInput'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRoleAssignment'
+          description: ''
+  /api/v1/cart/:
+    get:
+      operationId: v1_cart_retrieve
+      description: Health check and index endpoint for Shopping Cart.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/checkout/:
+    get:
+      operationId: v1_checkout_retrieve
+      description: Health check and index endpoint for Checkout Flow.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/content/:
+    get:
+      operationId: v1_content_retrieve
+      description: Health check and index endpoint for Content & CMS.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/customers/:
+    get:
+      operationId: v1_customers_retrieve
+      description: Health check and index endpoint for Customer Management.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/integrations/:
+    get:
+      operationId: v1_integrations_retrieve
+      description: Health check and index endpoint for Integrations & Adapters.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/notifications/:
+    get:
+      operationId: v1_notifications_retrieve
+      description: Health check and index endpoint for Notifications & Alerts.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/payments/:
+    get:
+      operationId: v1_payments_retrieve
+      description: Health check and index endpoint for Payment Integrations.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/pricing/:
+    get:
+      operationId: v1_pricing_retrieve
+      description: Health check and index endpoint for Pricing & Discounts.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/promotions/:
+    get:
+      operationId: v1_promotions_retrieve
+      description: Health check and index endpoint for Promotions & Coupons.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/reports/:
+    get:
+      operationId: v1_reports_retrieve
+      description: Health check and index endpoint for Reports & Analytics.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/shipping/:
+    get:
+      operationId: v1_shipping_retrieve
+      description: Health check and index endpoint for Shipping & Logistics.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/store/config/:
+    get:
+      operationId: v1_store_config_retrieve
+      description: |-
+        Retrieve or update the store's core business settings, tax rules, and vendor mode.
+        - Restricted to store administrators and staff.
+      tags:
+      - Store Configuration
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreConfig'
+          description: ''
+    put:
+      operationId: v1_store_config_update
+      description: |-
+        Retrieve or update the store's core business settings, tax rules, and vendor mode.
+        - Restricted to store administrators and staff.
+      tags:
+      - Store Configuration
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreConfig'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StoreConfig'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StoreConfig'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreConfig'
+          description: ''
+    patch:
+      operationId: v1_store_config_partial_update
+      description: |-
+        Retrieve or update the store's core business settings, tax rules, and vendor mode.
+        - Restricted to store administrators and staff.
+      tags:
+      - Store Configuration
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreConfig'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreConfig'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreConfig'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreConfig'
+          description: ''
+  /api/v1/store/profile/:
+    get:
+      operationId: v1_store_profile_retrieve
+      description: |-
+        Retrieve or update the store's public profile and branding details.
+        - GET: Open to all clients (returns store identity and branding).
+        - PUT / PATCH: Restricted to store administrators.
+      tags:
+      - Store Profile
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProfile'
+          description: ''
+    put:
+      operationId: v1_store_profile_update
+      description: |-
+        Retrieve or update the store's public profile and branding details.
+        - GET: Open to all clients (returns store identity and branding).
+        - PUT / PATCH: Restricted to store administrators.
+      tags:
+      - Store Profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreProfile'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StoreProfile'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StoreProfile'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProfile'
+          description: ''
+    patch:
+      operationId: v1_store_profile_partial_update
+      description: |-
+        Retrieve or update the store's public profile and branding details.
+        - GET: Open to all clients (returns store identity and branding).
+        - PUT / PATCH: Restricted to store administrators.
+      tags:
+      - Store Profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreProfile'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreProfile'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreProfile'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreProfile'
+          description: ''
+  /api/v1/store/public/:
+    get:
+      operationId: v1_store_public_retrieve
+      description: |-
+        Public storefront endpoint that returns combined store identity,
+        active currency, timezone, theme, and maintenance status in a single request.
+      tags:
+      - Store Public
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorePublicBootstrap'
+          description: Combined store profile and public configuration for frontend
+            bootstrap.
+  /api/v1/tenants/:
+    get:
+      operationId: v1_tenants_list
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Tenant'
+          description: ''
+    post:
+      operationId: v1_tenants_create
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TenantCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TenantCreate'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantCreate'
+          description: ''
+  /api/v1/tenants/{id}/:
+    get:
+      operationId: v1_tenants_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+          description: ''
+    put:
+      operationId: v1_tenants_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Tenant'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Tenant'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Tenant'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+          description: ''
+    patch:
+      operationId: v1_tenants_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTenant'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTenant'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTenant'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+          description: ''
+  /api/v1/tenants/{tenant_id}/domains/:
+    get:
+      operationId: v1_tenants_domains_list
+      parameters:
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Domain'
+          description: ''
+    post:
+      operationId: v1_tenants_domains_create
+      parameters:
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Domain'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Domain'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Domain'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+          description: ''
+  /api/v1/tenants/{tenant_id}/domains/{id}/:
+    get:
+      operationId: v1_tenants_domains_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+          description: ''
+    put:
+      operationId: v1_tenants_domains_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Domain'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Domain'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Domain'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+          description: ''
+    patch:
+      operationId: v1_tenants_domains_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDomain'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedDomain'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedDomain'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+          description: ''
+    delete:
+      operationId: v1_tenants_domains_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/tenants/{tenant_id}/settings/:
+    get:
+      operationId: v1_tenants_settings_retrieve
+      parameters:
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreSettings'
+          description: ''
+    put:
+      operationId: v1_tenants_settings_update
+      parameters:
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreSettings'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StoreSettings'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StoreSettings'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreSettings'
+          description: ''
+    patch:
+      operationId: v1_tenants_settings_partial_update
+      parameters:
+      - in: path
+        name: tenant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreSettings'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreSettings'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStoreSettings'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreSettings'
+          description: ''
+  /api/v1/vendors/:
+    get:
+      operationId: v1_vendors_retrieve
+      description: Health check and index endpoint for Vendor & Seller Marketplace.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/v1/warehouses/:
+    get:
+      operationId: v1_warehouses_retrieve
+      description: Health check and index endpoint for Warehouse Management.
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+components:
+  schemas:
+    Address:
+      type: object
+      description: Customer Address Serializer directly connected to User without
+        tenant coupling.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        address_type:
+          $ref: '#/components/schemas/AddressTypeEnum'
+        full_name:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 16
+        address_line_1:
+          type: string
+          maxLength: 255
+        address_line_2:
+          type: string
+          maxLength: 255
+        landmark:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 100
+        state:
+          type: string
+          maxLength: 100
+        postal_code:
+          type: string
+          maxLength: 20
+        country:
+          type: string
+          maxLength: 100
+        is_default:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - address_line_1
+      - city
+      - created_at
+      - full_name
+      - id
+      - phone
+      - postal_code
+      - state
+      - updated_at
+    AddressTypeEnum:
+      enum:
+      - home
+      - work
+      - other
+      type: string
+      description: |-
+        * `home` - Home
+        * `work` - Work
+        * `other` - Other
+    ChangePassword:
+      type: object
+      description: Authenticated change password serializer.
+      properties:
+        old_password:
+          type: string
+          writeOnly: true
+        new_password:
+          type: string
+          writeOnly: true
+          minLength: 8
+        new_password_confirm:
+          type: string
+          writeOnly: true
+      required:
+      - new_password
+      - new_password_confirm
+      - old_password
+    CustomTokenObtainPair:
+      type: object
+      description: |-
+        Custom JWT login serializer with strict account status and lockout enforcement.
+        Embeds user profile and dynamic roles in the JWT payload.
+      properties:
+        email:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    Domain:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        domain:
+          type: string
+          maxLength: 255
+        is_primary:
+          type: boolean
+        is_verified:
+          type: boolean
+          readOnly: true
+      required:
+      - domain
+      - id
+      - is_verified
+    ForgotPassword:
+      type: object
+      description: Public forgot password request serializer.
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    GoogleAuth:
+      type: object
+      description: Serializer for Google OAuth 2.0 ID Token verification.
+      properties:
+        id_token:
+          type: string
+          description: Google OAuth 2.0 ID token received by the frontend.
+      required:
+      - id_token
+    LoginOTPChallengeInput:
+      type: object
+      description: 'Step 1: Credential verification for Two-Step (2FA) Login.'
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    LoginOTPChallengeResponse:
+      type: object
+      description: Response structure for Step 1 challenge creation.
+      properties:
+        challenge_id:
+          type: string
+        message:
+          type: string
+        expires_in:
+          type: integer
+        resend_cooldown:
+          type: integer
+        masked_phone:
+          type: string
+      required:
+      - challenge_id
+      - expires_in
+      - masked_phone
+      - message
+      - resend_cooldown
+    LoginOTPResend:
+      type: object
+      description: Resend OTP for an existing active Two-Step Login challenge.
+      properties:
+        challenge_id:
+          type: string
+          description: Temporary challenge identifier received from Step 1.
+      required:
+      - challenge_id
+    LoginOTPVerify:
+      type: object
+      description: 'Step 2: OTP verification for Two-Step (2FA) Login.'
+      properties:
+        challenge_id:
+          type: string
+          description: Temporary challenge identifier received from Step 1.
+        otp:
+          type: string
+          description: 6-digit OTP code sent to user's verified phone.
+          maxLength: 6
+          minLength: 6
+      required:
+      - challenge_id
+      - otp
+    MyEffectivePermissions:
+      type: object
+      description: Response schema for current user's aggregated permissions and active
+        roles.
+      properties:
+        is_superuser:
+          type: boolean
+        roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        permissions:
+          type: array
+          items:
+            type: string
+      required:
+      - is_superuser
+      - permissions
+      - roles
+    PatchedAddress:
+      type: object
+      description: Customer Address Serializer directly connected to User without
+        tenant coupling.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        address_type:
+          $ref: '#/components/schemas/AddressTypeEnum'
+        full_name:
+          type: string
+          maxLength: 150
+        phone:
+          type: string
+          maxLength: 16
+        address_line_1:
+          type: string
+          maxLength: 255
+        address_line_2:
+          type: string
+          maxLength: 255
+        landmark:
+          type: string
+          maxLength: 255
+        city:
+          type: string
+          maxLength: 100
+        state:
+          type: string
+          maxLength: 100
+        postal_code:
+          type: string
+          maxLength: 20
+        country:
+          type: string
+          maxLength: 100
+        is_default:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedDomain:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        domain:
+          type: string
+          maxLength: 255
+        is_primary:
+          type: boolean
+        is_verified:
+          type: boolean
+          readOnly: true
+    PatchedRoleDetail:
+      type: object
+      description: Detailed Role Serializer including full nested list of granted
+        permissions.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the role.
+        name:
+          type: string
+          description: Human-readable name of the role (e.g. Store Owner, Catalog
+            Manager).
+          maxLength: 100
+        code:
+          type: string
+          description: Unique machine-readable identifier (e.g. store_owner, catalog_manager).
+          maxLength: 50
+        description:
+          type: string
+          description: Detailed description of role responsibilities.
+        is_system_role:
+          type: boolean
+          readOnly: true
+          description: System-defined roles are protected and cannot be deleted.
+        is_active:
+          type: boolean
+          description: Inactive roles cannot be used for authorization.
+        permission_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+          readOnly: true
+    PatchedStaffUpdate:
+      type: object
+      description: Serializer to update staff information and modify role assignments.
+      properties:
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 16
+        status:
+          $ref: '#/components/schemas/Status41fEnum'
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+        role_codes:
+          type: array
+          items:
+            type: string
+          description: Optional updated list of role codes.
+    PatchedStoreConfig:
+      type: object
+      description: |-
+        Complete Store Configuration Serializer for Administrators.
+        Provides validation for ISO currencies, IANA timezones, and vendor modes.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for store configuration.
+        currency:
+          type: string
+          description: Three-letter ISO 4217 currency code (e.g. INR, USD, EUR, GBP).
+          maxLength: 3
+        timezone:
+          type: string
+          description: IANA timezone identifier (e.g. Asia/Kolkata, UTC, America/New_York).
+          maxLength: 50
+        theme:
+          description: UI branding theme settings (primary_color, secondary_color,
+            fonts, etc.).
+        vendor_mode:
+          allOf:
+          - $ref: '#/components/schemas/VendorModeEnum'
+          description: |-
+            Operational commerce mode: single-vendor or multi-vendor marketplace.
+
+            * `single_vendor` - Single-Vendor
+            * `multi_vendor` - Multi-Vendor
+        is_multi_vendor:
+          type: boolean
+          readOnly: true
+        enabled_modules:
+          description: List of dynamically enabled feature modules (e.g. ['catalog',
+            'promotions', 'reviews']).
+        tax_configuration:
+          description: Tax configuration (prices_include_tax, tax_id, default_rate,
+            etc.).
+        delivery_configuration:
+          description: Delivery configuration (free_shipping_threshold, cod_enabled,
+            default_carrier, etc.).
+        is_maintenance_mode:
+          type: boolean
+          description: When enabled, storefront displays a maintenance message to
+            customers.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedStoreProfile:
+      type: object
+      description: Full Store Profile Serializer for Admin & Store Management.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the store profile.
+        name:
+          type: string
+          description: Public brand name of the store.
+          maxLength: 150
+        slug:
+          description: URL-friendly brand slug.
+          oneOf:
+          - type: string
+            maxLength: 150
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          description: Short store tagline or business summary.
+        logo:
+          type: string
+          format: uri
+          nullable: true
+          description: Primary store logo.
+        favicon:
+          type: string
+          format: uri
+          nullable: true
+          description: Store favicon (browser tab icon).
+        contact_email:
+          description: Public customer support email address.
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        contact_phone:
+          type: string
+          description: Customer support phone number.
+          maxLength: 20
+        address:
+          type: string
+          description: Physical or registered business address.
+        website_url:
+          description: Public storefront URL.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedStoreSettings:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        logo:
+          type: string
+          format: uri
+          nullable: true
+        currency:
+          type: string
+          maxLength: 10
+        theme: {}
+        enabled_modules: {}
+    PatchedTenant:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
+        status:
+          $ref: '#/components/schemas/StatusB5bEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedUserProfile:
+      type: object
+      description: User Profile Serializer with dynamic roles integration.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 16
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status41fEnum'
+          readOnly: true
+        email_verified:
+          type: boolean
+          readOnly: true
+        phone_verified:
+          type: boolean
+          readOnly: true
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleSummary'
+          readOnly: true
+        last_login:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    Permission:
+      type: object
+      description: Serializer for granular system permissions.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the permission.
+        name:
+          type: string
+          description: Human-readable permission title (e.g. Create Products).
+          maxLength: 150
+        code:
+          type: string
+          description: Unique permission code formatted as '<module>.<action>' or
+            '<module>.<resource>.<action>'.
+          maxLength: 100
+        description:
+          type: string
+          description: Explanation of what this permission grants.
+        module:
+          type: string
+          description: Functional module (e.g. catalog, orders, store, inventory,
+            authorization).
+          maxLength: 50
+        action:
+          type: string
+          description: Operation type (e.g. view, create, update, delete, manage,
+            export).
+          maxLength: 50
+        is_active:
+          type: boolean
+          description: Inactive permissions are bypassed and will not authorize access.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - action
+      - code
+      - created_at
+      - id
+      - module
+      - name
+    Register:
+      type: object
+      description: Customer registration serializer with password complexity validation.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 16
+        password:
+          type: string
+          writeOnly: true
+          minLength: 8
+        password2:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - first_name
+      - id
+      - password
+      - password2
+    ResendEmailVerification:
+      type: object
+      description: Serializer to request a new email verification token.
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    ResetPassword:
+      type: object
+      description: Public reset password submission serializer.
+      properties:
+        uid:
+          type: string
+        token:
+          type: string
+        new_password:
+          type: string
+          minLength: 8
+        new_password_confirm:
+          type: string
+      required:
+      - new_password
+      - new_password_confirm
+      - token
+      - uid
+    Role:
+      type: object
+      description: Serializer for system and custom roles.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the role.
+        name:
+          type: string
+          description: Human-readable name of the role (e.g. Store Owner, Catalog
+            Manager).
+          maxLength: 100
+        code:
+          type: string
+          description: Unique machine-readable identifier (e.g. store_owner, catalog_manager).
+          maxLength: 50
+        description:
+          type: string
+          description: Detailed description of role responsibilities.
+        is_system_role:
+          type: boolean
+          readOnly: true
+          description: System-defined roles are protected and cannot be deleted.
+        is_active:
+          type: boolean
+          description: Inactive roles cannot be used for authorization.
+        permission_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - code
+      - created_at
+      - id
+      - is_system_role
+      - name
+      - permission_count
+      - updated_at
+    RoleDetail:
+      type: object
+      description: Detailed Role Serializer including full nested list of granted
+        permissions.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the role.
+        name:
+          type: string
+          description: Human-readable name of the role (e.g. Store Owner, Catalog
+            Manager).
+          maxLength: 100
+        code:
+          type: string
+          description: Unique machine-readable identifier (e.g. store_owner, catalog_manager).
+          maxLength: 50
+        description:
+          type: string
+          description: Detailed description of role responsibilities.
+        is_system_role:
+          type: boolean
+          readOnly: true
+          description: System-defined roles are protected and cannot be deleted.
+        is_active:
+          type: boolean
+          description: Inactive roles cannot be used for authorization.
+        permission_count:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Permission'
+          readOnly: true
+      required:
+      - code
+      - created_at
+      - id
+      - is_system_role
+      - name
+      - permission_count
+      - permissions
+      - updated_at
+    RolePermissionAssign:
+      type: object
+      description: Payload for bulk assigning permissions to a role.
+      properties:
+        permission_codes:
+          type: array
+          items:
+            type: string
+          description: List of permission codes to grant to this role.
+      required:
+      - permission_codes
+    RoleSummary:
+      type: object
+      properties:
+        name:
+          type: string
+        code:
+          type: string
+      required:
+      - code
+      - name
+    SendPhoneOTP:
+      type: object
+      description: Serializer to trigger a Phone OTP verification code.
+      properties:
+        phone:
+          type: string
+          maxLength: 16
+    StaffCreate:
+      type: object
+      description: Serializer to onboard a staff member and assign their initial dynamic
+        roles.
+      properties:
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          default: ''
+          maxLength: 100
+        phone:
+          type: string
+          default: ''
+          maxLength: 16
+        password:
+          type: string
+          writeOnly: true
+          minLength: 8
+        role_codes:
+          type: array
+          items:
+            type: string
+          description: List of role codes to assign (e.g. ['store_manager', 'catalog_manager']).
+      required:
+      - email
+      - first_name
+      - password
+      - role_codes
+    StaffUser:
+      type: object
+      description: Staff user presentation serializer showing assigned dynamic roles.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 16
+        status:
+          $ref: '#/components/schemas/Status41fEnum'
+        is_active:
+          type: boolean
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
+        is_staff:
+          type: boolean
+          title: Staff status
+          description: Designates whether the user can log into this admin site.
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleSummary'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - email
+      - first_name
+      - id
+      - roles
+      - updated_at
+    Status41fEnum:
+      enum:
+      - active
+      - inactive
+      - suspended
+      - blocked
+      - deleted
+      type: string
+      description: |-
+        * `active` - Active
+        * `inactive` - Inactive
+        * `suspended` - Suspended
+        * `blocked` - Blocked
+        * `deleted` - Deleted
+    StatusB5bEnum:
+      enum:
+      - active
+      - suspended
+      - inactive
+      type: string
+      description: |-
+        * `active` - Active
+        * `suspended` - Suspended
+        * `inactive` - Inactive
+    StoreConfig:
+      type: object
+      description: |-
+        Complete Store Configuration Serializer for Administrators.
+        Provides validation for ISO currencies, IANA timezones, and vendor modes.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for store configuration.
+        currency:
+          type: string
+          description: Three-letter ISO 4217 currency code (e.g. INR, USD, EUR, GBP).
+          maxLength: 3
+        timezone:
+          type: string
+          description: IANA timezone identifier (e.g. Asia/Kolkata, UTC, America/New_York).
+          maxLength: 50
+        theme:
+          description: UI branding theme settings (primary_color, secondary_color,
+            fonts, etc.).
+        vendor_mode:
+          allOf:
+          - $ref: '#/components/schemas/VendorModeEnum'
+          description: |-
+            Operational commerce mode: single-vendor or multi-vendor marketplace.
+
+            * `single_vendor` - Single-Vendor
+            * `multi_vendor` - Multi-Vendor
+        is_multi_vendor:
+          type: boolean
+          readOnly: true
+        enabled_modules:
+          description: List of dynamically enabled feature modules (e.g. ['catalog',
+            'promotions', 'reviews']).
+        tax_configuration:
+          description: Tax configuration (prices_include_tax, tax_id, default_rate,
+            etc.).
+        delivery_configuration:
+          description: Delivery configuration (free_shipping_threshold, cod_enabled,
+            default_carrier, etc.).
+        is_maintenance_mode:
+          type: boolean
+          description: When enabled, storefront displays a maintenance message to
+            customers.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - is_multi_vendor
+      - updated_at
+    StoreConfigPublic:
+      type: object
+      description: |-
+        Public Store Configuration Serializer for the storefront client.
+        Exposes non-sensitive presentation and regional settings.
+      properties:
+        currency:
+          type: string
+          description: Three-letter ISO 4217 currency code (e.g. INR, USD, EUR, GBP).
+          maxLength: 3
+        timezone:
+          type: string
+          description: IANA timezone identifier (e.g. Asia/Kolkata, UTC, America/New_York).
+          maxLength: 50
+        theme:
+          description: UI branding theme settings (primary_color, secondary_color,
+            fonts, etc.).
+        vendor_mode:
+          allOf:
+          - $ref: '#/components/schemas/VendorModeEnum'
+          description: |-
+            Operational commerce mode: single-vendor or multi-vendor marketplace.
+
+            * `single_vendor` - Single-Vendor
+            * `multi_vendor` - Multi-Vendor
+        is_multi_vendor:
+          type: boolean
+          readOnly: true
+        is_maintenance_mode:
+          type: boolean
+          description: When enabled, storefront displays a maintenance message to
+            customers.
+        enabled_modules:
+          description: List of dynamically enabled feature modules (e.g. ['catalog',
+            'promotions', 'reviews']).
+      required:
+      - is_multi_vendor
+    StoreProfile:
+      type: object
+      description: Full Store Profile Serializer for Admin & Store Management.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the store profile.
+        name:
+          type: string
+          description: Public brand name of the store.
+          maxLength: 150
+        slug:
+          description: URL-friendly brand slug.
+          oneOf:
+          - type: string
+            maxLength: 150
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          description: Short store tagline or business summary.
+        logo:
+          type: string
+          format: uri
+          nullable: true
+          description: Primary store logo.
+        favicon:
+          type: string
+          format: uri
+          nullable: true
+          description: Store favicon (browser tab icon).
+        contact_email:
+          description: Public customer support email address.
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        contact_phone:
+          type: string
+          description: Customer support phone number.
+          maxLength: 20
+        address:
+          type: string
+          description: Physical or registered business address.
+        website_url:
+          description: Public storefront URL.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - updated_at
+    StoreProfilePublic:
+      type: object
+      description: Public Store Profile Serializer for storefront display.
+      properties:
+        name:
+          type: string
+          description: Public brand name of the store.
+          maxLength: 150
+        description:
+          type: string
+          description: Short store tagline or business summary.
+        logo:
+          type: string
+          format: uri
+          nullable: true
+          description: Primary store logo.
+        favicon:
+          type: string
+          format: uri
+          nullable: true
+          description: Store favicon (browser tab icon).
+        contact_email:
+          description: Public customer support email address.
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
+        contact_phone:
+          type: string
+          description: Customer support phone number.
+          maxLength: 20
+        address:
+          type: string
+          description: Physical or registered business address.
+        website_url:
+          description: Public storefront URL.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+    StorePublicBootstrap:
+      type: object
+      description: |-
+        Aggregates StoreProfile and StoreConfig into a single response
+        for instant storefront frontend bootstrapping.
+      properties:
+        profile:
+          $ref: '#/components/schemas/StoreProfilePublic'
+        config:
+          $ref: '#/components/schemas/StoreConfigPublic'
+      required:
+      - config
+      - profile
+    StoreSettings:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        logo:
+          type: string
+          format: uri
+          nullable: true
+        currency:
+          type: string
+          maxLength: 10
+        theme: {}
+        enabled_modules: {}
+      required:
+      - id
+    Tenant:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
+        status:
+          $ref: '#/components/schemas/StatusB5bEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - slug
+      - updated_at
+    TenantCreate:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        slug:
+          type: string
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusB5bEnum'
+          readOnly: true
+        owner_email:
+          type: string
+          format: email
+          writeOnly: true
+        owner_first_name:
+          type: string
+          writeOnly: true
+          maxLength: 100
+        owner_last_name:
+          type: string
+          writeOnly: true
+          maxLength: 100
+        owner_phone:
+          type: string
+          writeOnly: true
+          maxLength: 15
+        owner_password:
+          type: string
+          writeOnly: true
+      required:
+      - id
+      - name
+      - owner_email
+      - owner_first_name
+      - slug
+      - status
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+    UserProfile:
+      type: object
+      description: User Profile Serializer with dynamic roles integration.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 16
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status41fEnum'
+          readOnly: true
+        email_verified:
+          type: boolean
+          readOnly: true
+        phone_verified:
+          type: boolean
+          readOnly: true
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleSummary'
+          readOnly: true
+        last_login:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - email
+      - email_verified
+      - first_name
+      - id
+      - last_login
+      - phone_verified
+      - roles
+      - status
+      - updated_at
+    UserRoleAssignInput:
+      type: object
+      description: Input serializer for assigning a role to a user.
+      properties:
+        role_code:
+          type: string
+          description: Machine-readable code of the role to assign.
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional expiry date for temporary access.
+      required:
+      - role_code
+    UserRoleAssignment:
+      type: object
+      description: Serializer for active and historical user role assignments.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        user:
+          type: integer
+          description: User receiving the role.
+        user_email:
+          type: string
+          format: email
+          readOnly: true
+        role:
+          type: string
+          format: uuid
+          description: Role assigned to the user.
+        role_code:
+          type: string
+          readOnly: true
+        role_name:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+          default: true
+          description: Whether this role assignment is currently active.
+        assigned_at:
+          type: string
+          format: date-time
+          readOnly: true
+        assigned_by:
+          type: integer
+          nullable: true
+          description: Administrator who granted this role.
+        assigned_by_email:
+          type: string
+          format: email
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional expiration timestamp for time-limited roles.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - assigned_at
+      - assigned_by_email
+      - created_at
+      - id
+      - role
+      - role_code
+      - role_name
+      - updated_at
+      - user
+      - user_email
+    VendorModeEnum:
+      enum:
+      - single_vendor
+      - multi_vendor
+      type: string
+      description: |-
+        * `single_vendor` - Single-Vendor
+        * `multi_vendor` - Multi-Vendor
+    VerifyEmail:
+      type: object
+      description: Token-based email verification serializer.
+      properties:
+        token:
+          type: string
+      required:
+      - token
+    VerifyPhoneOTP:
+      type: object
+      description: Serializer to verify a 6-digit phone OTP code.
+      properties:
+        otp:
+          type: string
+          maxLength: 6
+          minLength: 6
+      required:
+      - otp
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

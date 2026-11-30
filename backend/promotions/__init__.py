@@ -1,0 +1,3 @@
+"""
+Promotions & Coupons application.
+"""

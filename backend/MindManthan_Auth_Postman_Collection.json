@@ -1,0 +1,313 @@
+{
+  "info": {
+    "name": "MindManthan - Authentication & Google OAuth API Suite",
+    "_postman_id": "a9b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "description": "Comprehensive API test suite for MindManthan Authentication, Google OAuth 2.0, Two-Step OTP Login, and SimpleJWT lifecycle.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "challenge_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "otp_code",
+      "value": "123456",
+      "type": "string"
+    },
+    {
+      "key": "google_id_token",
+      "value": "<ENTER_GOOGLE_ID_TOKEN>",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Google OAuth 2.0",
+      "item": [
+        {
+          "name": "Google Login (OAuth 2.0 ID Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"{{google_id_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/google/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "google", ""]
+            },
+            "description": "Exchanges a verified Google OAuth 2.0 ID Token for MindManthan JWT tokens."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json();",
+                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
+                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
+                  "    if (data.challenge_id) pm.collectionVariables.set('challenge_id', data.challenge_id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Two-Step Login (2FA Password + OTP)",
+      "item": [
+        {
+          "name": "Step 1: Initiate Login Challenge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"coder.hk07@gmail.com\",\n  \"password\": \"Prince@123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "login", "otp", ""]
+            },
+            "description": "Validates credentials and dispatches a 6-digit OTP challenge."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json();",
+                  "    if (data.challenge_id) pm.collectionVariables.set('challenge_id', data.challenge_id);",
+                  "    if (data.dev_otp) pm.collectionVariables.set('otp_code', data.dev_otp);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2: Verify OTP Challenge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\",\n  \"otp\": \"{{otp_code}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/verify/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "login", "otp", "verify", ""]
+            },
+            "description": "Verifies 6-digit OTP and issues final JWT tokens."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json();",
+                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
+                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 1b: Resend Login Challenge OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/resend/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "login", "otp", "resend", ""]
+            },
+            "description": "Resends a fresh OTP code subject to a 60-second cooldown."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Direct Email & Password Login",
+      "item": [
+        {
+          "name": "Standard Login (Email + Password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"coder.hk07@gmail.com\",\n  \"password\": \"Prince@123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "login", ""]
+            },
+            "description": "Direct login endpoint returning JWT access and refresh tokens."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json();",
+                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
+                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. SimpleJWT Lifecycle",
+      "item": [
+        {
+          "name": "Get User Profile (Protected)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "profile", ""]
+            },
+            "description": "Tests access token authorization against a protected resource."
+          }
+        },
+        {
+          "name": "Refresh Access Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/token/refresh/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "token", "refresh", ""]
+            },
+            "description": "Rotates or issues a new short-lived access token."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var data = pm.response.json();",
+                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout (Blacklist Refresh Token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/logout/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "accounts", "logout", ""]
+            },
+            "description": "Blacklists the refresh token to prevent further token issuance."
+          }
+        }
+      ]
+    }
+  ]
+}

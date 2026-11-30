@@ -1,0 +1,56 @@
+# ==========================================
+# 1. Secret Keys & Environment Variables
+# ==========================================
+.env
+.env.*
+!.env.example
+
+# ==========================================
+# 2. Python Virtual Environment
+# ==========================================
+venv/
+env/
+.venv/
+ENV/
+backend/venv/
+
+# ==========================================
+# 3. Bytecode & Cache
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*/__pycache__/
+
+# ==========================================
+# 4. Local Databases & Logs
+# ==========================================
+*.sqlite3
+db.sqlite3
+backend/db.sqlite3
+*.log
+
+# ==========================================
+# 5. Media & Uploaded User Content
+# ==========================================
+media/
+brands/
+products/
+backend/media/
+backend/brands/
+backend/products/
+
+# ==========================================
+# 6. Static files collected
+# ==========================================
+staticfiles/
+backend/staticfiles/
+
+# ==========================================
+# 7. IDE & OS files
+# ==========================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

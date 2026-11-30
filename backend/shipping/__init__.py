@@ -1,0 +1,3 @@
+"""
+Shipping & Logistics application.
+"""

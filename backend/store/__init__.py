@@ -1,0 +1,3 @@
+"""
+Store Configuration & Branding application.
+"""

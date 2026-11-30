@@ -1,0 +1,3 @@
+from django.contrib import admin
+
+# Register models for Shipping & Logistics here.

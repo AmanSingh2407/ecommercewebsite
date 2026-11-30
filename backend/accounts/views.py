@@ -1,0 +1,796 @@
+from django.contrib.auth import get_user_model, authenticate
+from django.contrib.auth.tokens import default_token_generator
+from django.contrib.auth.password_validation import validate_password
+from django.core.mail import send_mail
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+
+from drf_spectacular.utils import extend_schema, OpenApiResponse
+from rest_framework import generics, status, permissions
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
+
+from .models import Address
+from .serializers import (
+    RegisterSerializer,
+    CustomTokenObtainPairSerializer,
+    UserProfileSerializer,
+    ChangePasswordSerializer,
+    ForgotPasswordSerializer,
+    ResetPasswordSerializer,
+    VerifyEmailSerializer,
+    ResendEmailVerificationSerializer,
+    SendPhoneOTPSerializer,
+    VerifyPhoneOTPSerializer,
+    GoogleAuthSerializer,
+    LoginOTPChallengeInputSerializer,
+    LoginOTPChallengeResponseSerializer,
+    LoginOTPVerifySerializer,
+    LoginOTPResendSerializer,
+    AddressSerializer,
+    StaffUserSerializer,
+    StaffCreateSerializer,
+    StaffUpdateSerializer,
+    get_client_ip,
+)
+from .services import EmailVerificationService, PhoneOTPService, GoogleAuthService, TwoStepLoginService
+from .throttles import (
+    LoginRateThrottle,
+    RegisterRateThrottle,
+    PasswordResetRateThrottle,
+    EmailVerifyRateThrottle,
+    OTPSendRateThrottle,
+    OTPVerifyRateThrottle,
+    GoogleRateThrottle,
+    LoginOTPChallengeRateThrottle,
+    LoginOTPVerifyRateThrottle,
+)
+from authorization.models import Role, UserRoleAssignment
+from authorization.permissions import HasDynamicPermission, IsStoreOwner
+from authorization.services import (
+    get_user_roles,
+    assign_role_to_user,
+    remove_role_from_user,
+    has_permission,
+    has_role,
+    STORE_OWNER_ROLE_CODE,
+)
+
+User = get_user_model()
+
+
+def blacklist_user_tokens(user):
+    """Safely blacklists all outstanding JWT tokens for a user."""
+    outstanding_tokens = OutstandingToken.objects.filter(user=user)
+    for token in outstanding_tokens:
+        BlacklistedToken.objects.get_or_create(token=token)
+
+
+def build_jwt_response_for_user(user):
+    """
+    Generates standard SimpleJWT tokens and user profile payload with dynamic roles.
+    """
+    refresh = RefreshToken.for_user(user)
+    refresh["email"] = user.email
+    refresh["first_name"] = user.first_name
+    refresh["last_name"] = user.last_name
+    refresh["status"] = user.status
+    refresh["is_staff"] = user.is_staff
+    refresh["is_superuser"] = user.is_superuser
+    refresh["roles"] = [r.code for r in get_user_roles(user)]
+
+    return {
+        "refresh": str(refresh),
+        "access": str(refresh.access_token),
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "status": user.status,
+            "roles": [r.code for r in get_user_roles(user)],
+        }
+    }
+
+
+class IsStoreAdmin(permissions.BasePermission):
+    """Allows access only to authenticated store administrators or staff."""
+    message = "Only store administrators and staff can perform this action."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.is_active
+            and (request.user.is_staff or request.user.is_superuser)
+        )
+
+
+
+# 1. Customer Registration
+@extend_schema(tags=["Accounts - Authentication"])
+class RegisterView(generics.CreateAPIView):
+    """
+    Public customer registration endpoint.
+    Creates a new customer identity without multi-tenant constraints.
+    Dispatches email verification token upon creation.
+    """
+    serializer_class = RegisterSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [RegisterRateThrottle]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        EmailVerificationService.send_verification_email(user, request=request)
+        response_data = {
+            "message": "Registration successful. A 6-digit verification code has been sent to your Gmail inbox.",
+            "email": user.email,
+            "email_verified": False,
+        }
+        return Response(response_data, status=status.HTTP_201_CREATED)
+
+
+
+# JWT Login View
+@extend_schema(tags=["Accounts - Authentication"])
+class LoginView(TokenObtainPairView):
+    """
+    Authenticates user with email and password.
+    Enforces account status (active/suspended/blocked) and temporary lockout.
+    Returns access token, refresh token, and user roles.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
+    serializer_class = CustomTokenObtainPairSerializer
+
+
+# Google OAuth 2.0 Login View
+@extend_schema(
+    tags=["Accounts - Authentication"],
+    request=GoogleAuthSerializer,
+    responses={
+        200: OpenApiResponse(description="Google authentication successful. Returns JWT access & refresh tokens."),
+        400: OpenApiResponse(description="Invalid or expired Google ID token."),
+    }
+)
+class GoogleLoginView(APIView):
+    """
+    Authenticates or registers a customer using Google OAuth 2.0 ID Token.
+    Validates token signature and issuer against Google's tokeninfo endpoint,
+    links existing accounts safely by verified email, and returns MindManthan JWT tokens.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [GoogleRateThrottle]
+
+    def post(self, request):
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        id_token = serializer.validated_data["id_token"]
+        google_payload = GoogleAuthService.verify_id_token(id_token)
+
+        client_ip = get_client_ip(request)
+        user = GoogleAuthService.authenticate_or_register_user(google_payload, client_ip=client_ip)
+
+        # If user has a verified phone number, enforce Two-Step Login (2FA) challenge
+        if user.phone and user.phone_verified:
+            challenge_result = TwoStepLoginService.create_challenge(user=user, client_ip=client_ip)
+            return Response(challenge_result, status=status.HTTP_200_OK)
+
+        # Otherwise issue JWT tokens directly
+        response_data = build_jwt_response_for_user(user)
+        return Response(response_data, status=status.HTTP_200_OK)
+
+
+
+# Two-Step (2FA) Password + OTP Login Views
+@extend_schema(
+    tags=["Accounts - Two-Step Login"],
+    request=LoginOTPChallengeInputSerializer,
+    responses={
+        200: OpenApiResponse(response=LoginOTPChallengeResponseSerializer, description="OTP challenge generated. Enter OTP in Step 2."),
+        400: OpenApiResponse(description="Invalid credentials or phone not verified."),
+    }
+)
+class LoginOTPChallengeView(APIView):
+    """
+    Step 1 of Two-Step Login: Verifies email & password credentials,
+    validates that the user holds a verified phone number, and dispatches a 6-digit OTP challenge.
+    Does NOT issue final JWT tokens.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginOTPChallengeRateThrottle]
+
+    def post(self, request):
+        serializer = LoginOTPChallengeInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data["email"].strip().lower()
+        password = serializer.validated_data["password"]
+
+        user = User.objects.filter(email__iexact=email).first()
+
+        if user:
+            if user.is_account_locked:
+                raise ValidationError("Account is temporarily locked due to multiple failed login attempts. Please try again later.")
+            if not user.email_verified:
+                raise ValidationError("Your email address has not been verified. Please verify your email with the OTP sent to your inbox.")
+            if user.status == User.AccountStatus.SUSPENDED:
+                raise ValidationError("Your account has been suspended. Please contact customer support.")
+            elif user.status == User.AccountStatus.BLOCKED:
+                raise ValidationError("Your account has been blocked due to policy violations.")
+            elif user.status == User.AccountStatus.DELETED or not user.is_active:
+                raise ValidationError("Account is inactive or has been deleted.")
+
+        authenticated_user = authenticate(request=request, email=email, password=password)
+        if not authenticated_user:
+            if user:
+                user.failed_login_attempts += 1
+                if user.failed_login_attempts >= 5:
+                    user.locked_until = timezone.now() + timezone.timedelta(minutes=15)
+                user.save(update_fields=["failed_login_attempts", "locked_until", "updated_at"])
+            raise ValidationError("Invalid email or password.")
+
+        client_ip = get_client_ip(request)
+        challenge_result = TwoStepLoginService.create_challenge(user=authenticated_user, client_ip=client_ip)
+        return Response(challenge_result, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Accounts - Two-Step Login"],
+    request=LoginOTPVerifySerializer,
+    responses={
+        200: OpenApiResponse(description="OTP verified successfully. Final JWT access and refresh tokens returned."),
+        400: OpenApiResponse(description="Invalid OTP code or expired challenge."),
+    }
+)
+class LoginOTPVerifyView(APIView):
+    """
+    Step 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.
+    Enforces maximum 5 attempts. Issues final JWT access and refresh tokens upon success.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginOTPVerifyRateThrottle]
+
+    def post(self, request):
+        serializer = LoginOTPVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        challenge_id = serializer.validated_data["challenge_id"]
+        otp = serializer.validated_data["otp"]
+
+        client_ip = get_client_ip(request)
+        user = TwoStepLoginService.verify_challenge(challenge_id=challenge_id, otp_code=otp, client_ip=client_ip)
+
+        response_data = build_jwt_response_for_user(user)
+        return Response(response_data, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Accounts - Two-Step Login"],
+    request=LoginOTPResendSerializer,
+    responses={
+        200: OpenApiResponse(response=LoginOTPChallengeResponseSerializer, description="New OTP dispatched to verified phone."),
+        400: OpenApiResponse(description="Cooldown active or challenge expired."),
+    }
+)
+class LoginOTPResendView(APIView):
+    """
+    Resends a new 6-digit OTP code for an active login challenge.
+    Enforces a strict 60-second cooldown between resend requests.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginOTPChallengeRateThrottle]
+
+    def post(self, request):
+        serializer = LoginOTPResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        challenge_id = serializer.validated_data["challenge_id"]
+        result = TwoStepLoginService.resend_challenge_otp(challenge_id)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+
+# JWT Refresh View
+@extend_schema(tags=["Accounts - Authentication"])
+class TokenRefreshView(TokenRefreshView):
+    """
+    Refreshes an expired JWT access token using a valid refresh token.
+    """
+    permission_classes = [AllowAny]
+
+
+# JWT Logout View
+@extend_schema(
+    tags=["Accounts - Authentication"],
+    request={"application/json": {"type": "object", "properties": {"refresh": {"type": "string"}}, "required": ["refresh"]}},
+    responses={200: OpenApiResponse(description="Logout successful.")}
+)
+class LogoutView(APIView):
+    """
+    Logs out the user by blacklisting their provided refresh token.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        refresh_token = request.data.get("refresh")
+        if not refresh_token:
+            return Response(
+                {"detail": "Refresh token is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            token = RefreshToken(refresh_token)
+            if str(token.get("user_id")) != str(request.user.id):
+                return Response(
+                    {"detail": "Invalid token owner."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            token.blacklist()
+            return Response(
+                {"message": "Logout successful."},
+                status=status.HTTP_200_OK
+            )
+        except (TokenError, KeyError):
+            return Response(
+                {"detail": "Invalid or expired refresh token."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+
+# User Profile View
+@extend_schema(tags=["Accounts - Profile"])
+class ProfileView(generics.RetrieveUpdateAPIView):
+    """
+    Retrieves or updates the authenticated user's profile.
+    Returns contact details and active assigned roles.
+    """
+    serializer_class = UserProfileSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self):
+        return self.request.user
+
+
+
+# Change Password View
+@extend_schema(
+    tags=["Accounts - Password Management"],
+    request=ChangePasswordSerializer,
+    responses={200: OpenApiResponse(description="Password changed successfully.")}
+)
+class ChangePasswordView(APIView):
+    """
+    Allows an authenticated user to change their password.
+    Invalidates outstanding JWT sessions upon successful update.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = request.user
+        old_password = serializer.validated_data["old_password"]
+        new_password = serializer.validated_data["new_password"]
+
+        if not user.check_password(old_password):
+            return Response(
+                {"old_password": "Incorrect current password."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        validate_password(new_password, user)
+        user.set_password(new_password)
+        user.password_changed_at = timezone.now()
+        user.save(update_fields=["password", "password_changed_at", "updated_at"])
+
+        blacklist_user_tokens(user)
+
+        return Response(
+            {"message": "Password changed successfully. Please log in again with your new password."},
+            status=status.HTTP_200_OK
+        )
+
+
+# Forgot Password View
+@extend_schema(
+    tags=["Accounts - Password Management"],
+    request=ForgotPasswordSerializer,
+    responses={200: OpenApiResponse(description="If an active account exists with that email, a password reset link has been sent.")}
+)
+class ForgotPasswordView(APIView):
+    """
+    Generates a secure password reset token and dispatches reset instructions.
+    Prevents email enumeration by returning a generic success message.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetRateThrottle]
+
+    def post(self, request):
+        serializer = ForgotPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data["email"]
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+
+        if user and user.status == User.AccountStatus.ACTIVE:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+
+            frontend_url = getattr(settings, "PASSWORD_RESET_FRONTEND_URL", "")
+            if frontend_url:
+                reset_link = f"{frontend_url}?uid={uid}&token={token}"
+                send_mail(
+                    subject="Reset Your Password",
+                    message=f"Reset your password using this link: {reset_link}",
+                    from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "webmaster@localhost"),
+                    recipient_list=[user.email],
+                    fail_silently=True,
+                )
+
+        return Response(
+            {"message": "If an active account exists with that email, a password reset link has been sent."},
+            status=status.HTTP_200_OK
+        )
+
+
+
+# Reset Password View
+@extend_schema(
+    tags=["Accounts - Password Management"],
+    request=ResetPasswordSerializer,
+    responses={200: OpenApiResponse(description="Password reset successful.")}
+)
+class ResetPasswordView(APIView):
+    """
+    Validates a cryptographic reset token and sets a new password.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetRateThrottle]
+
+    def post(self, request):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        uid = serializer.validated_data["uid"]
+        token = serializer.validated_data["token"]
+        new_password = serializer.validated_data["new_password"]
+
+        try:
+            user_id = urlsafe_base64_decode(uid).decode()
+            user = User.objects.get(pk=user_id, is_active=True)
+        except (TypeError, ValueError, UnicodeDecodeError, OverflowError, User.DoesNotExist):
+            return Response(
+                {"detail": "Invalid or expired reset link."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not default_token_generator.check_token(user, token):
+            return Response(
+                {"detail": "Invalid or expired reset token."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        validate_password(new_password, user)
+        user.set_password(new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.password_changed_at = timezone.now()
+        user.save(update_fields=["password", "failed_login_attempts", "locked_until", "password_changed_at", "updated_at"])
+
+        blacklist_user_tokens(user)
+
+        return Response(
+            {"message": "Password reset successful. You may now log in with your new password."},
+            status=status.HTTP_200_OK
+        )
+
+
+
+#  Email Verification Views
+@extend_schema(tags=["Accounts - Email Verification"])
+class VerifyEmailView(APIView):
+    """
+    Validates a cryptographic email verification token and marks user's email as verified.
+    Supports GET query parameters (?token=...) or POST body ({"token": ...}).
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [EmailVerifyRateThrottle]
+    serializer_class = VerifyEmailSerializer
+
+    def post(self, request):
+        serializer = VerifyEmailSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        otp = serializer.validated_data.get("otp")
+        token = serializer.validated_data.get("token")
+        email = serializer.validated_data.get("email")
+
+        if otp:
+            target_email = email or (request.user.email if request.user and request.user.is_authenticated else None)
+            user = EmailVerificationService.verify_otp(email=target_email, otp_code=otp)
+        else:
+            user = EmailVerificationService.verify_token(token)
+
+        return Response(
+            {"message": f"Email '{user.email}' verified successfully.", "email_verified": True},
+            status=status.HTTP_200_OK
+        )
+
+    def get(self, request):
+        token = request.query_params.get("token")
+        if not token:
+            return Response({"detail": "Token query parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
+        user = EmailVerificationService.verify_token(token)
+        return Response(
+            {"message": f"Email '{user.email}' verified successfully.", "email_verified": True},
+            status=status.HTTP_200_OK
+        )
+
+
+@extend_schema(tags=["Accounts - Email Verification"])
+class ResendEmailVerificationView(APIView):
+    """
+    Dispatches a new email verification link to an unverified user.
+    Always returns 200 OK with a generic message to prevent account enumeration.
+    """
+    permission_classes = [AllowAny]
+    throttle_classes = [EmailVerifyRateThrottle]
+    serializer_class = ResendEmailVerificationSerializer
+
+    def post(self, request):
+        serializer = ResendEmailVerificationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+
+        user = User.objects.filter(email__iexact=email).exclude(status__in=[User.AccountStatus.DELETED, User.AccountStatus.BLOCKED]).first()
+        if user and not user.email_verified:
+            EmailVerificationService.send_verification_email(user, request=request)
+
+        return Response(
+            {"message": "If an unverified account exists with that email, a verification code has been sent."},
+            status=status.HTTP_200_OK
+        )
+
+
+
+# Phone OTP Verification Views
+@extend_schema(tags=["Accounts - Phone OTP Verification"])
+class SendPhoneOTPView(APIView):
+    """
+    Generates and dispatches a 6-digit numeric OTP code to the user's phone.
+    Enforces a strict 60-second cooldown between requests.
+    """
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [OTPSendRateThrottle]
+    serializer_class = SendPhoneOTPSerializer
+
+    def post(self, request):
+        serializer = SendPhoneOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        phone = serializer.validated_data.get("phone")
+
+        result = PhoneOTPService.send_otp(user=request.user, phone=phone)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+@extend_schema(tags=["Accounts - Phone OTP Verification"])
+class VerifyPhoneOTPView(APIView):
+    """
+    Validates a 6-digit OTP code against the secure hashed cache.
+    Enforces a maximum of 3 failed attempts before token invalidation.
+    """
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [OTPVerifyRateThrottle]
+    serializer_class = VerifyPhoneOTPSerializer
+
+    def post(self, request):
+        serializer = VerifyPhoneOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        otp = serializer.validated_data["otp"]
+
+        PhoneOTPService.verify_otp(user=request.user, otp_code=otp)
+        return Response(
+            {"message": "Phone number verified successfully.", "phone_verified": True},
+            status=status.HTTP_200_OK
+        )
+
+
+
+# Address List & Create View
+@extend_schema(tags=["Accounts - Addresses"])
+class AddressListCreateView(generics.ListCreateAPIView):
+    """
+    Lists all saved addresses for the authenticated user, or creates a new one.
+    Ownership is strictly enforced from request.user.
+    """
+    serializer_class = AddressSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Address.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+
+
+# Address Retrieve, Update & Delete View
+@extend_schema(tags=["Accounts - Addresses"])
+class AddressDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    Retrieves, updates, or deletes a specific address owned by the authenticated user.
+    """
+    serializer_class = AddressSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Address.objects.filter(user=self.request.user)
+
+
+#Staff Management Views (Integrated with Dynamic RBAC)
+class StaffListCreateView(APIView):
+    """
+    List all staff members or onboard a new staff user with assigned dynamic roles.
+    Restricted to Store Administrators.
+    """
+    permission_classes = [IsAuthenticated, IsStoreAdmin]
+
+    @extend_schema(
+        tags=["Accounts - Staff Management"],
+        responses={200: StaffUserSerializer(many=True)},
+        operation_id="v1_accounts_staff_list"
+    )
+    def get(self, request):
+        staff_users = User.objects.filter(is_staff=True).order_by("-created_at")
+        serializer = StaffUserSerializer(staff_users, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Accounts - Staff Management"],
+        request=StaffCreateSerializer,
+        responses={201: StaffUserSerializer},
+        operation_id="v1_accounts_staff_create"
+    )
+    @transaction.atomic
+    def post(self, request):
+        serializer = StaffCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+        role_codes = data.pop("role_codes")
+
+        # Create staff user
+        staff_user = User.objects.create_user(
+            email=data["email"],
+            first_name=data["first_name"],
+            last_name=data.get("last_name", ""),
+            phone=data.get("phone", ""),
+            password=data["password"],
+            is_staff=True,
+            status=User.AccountStatus.ACTIVE,
+        )
+
+        #Assign dynamic roles via authorization service
+        for code in role_codes:
+            role = Role.objects.get(code=code.strip().lower(), is_active=True)
+            assign_role_to_user(user=staff_user, role=role, assigned_by=request.user)
+
+        return Response(
+            StaffUserSerializer(staff_user).data,
+            status=status.HTTP_201_CREATED
+        )
+
+
+class StaffDetailView(APIView):
+    """
+    Retrieve, update, or soft-deactivate a staff member.
+    Enforces Store Owner protection rules.
+    """
+    permission_classes = [IsAuthenticated, IsStoreAdmin]
+
+    def get_object(self, pk):
+        try:
+            return User.objects.get(pk=pk, is_staff=True)
+        except User.DoesNotExist:
+            raise ValidationError("Staff user not found.")
+
+    @extend_schema(
+        tags=["Accounts - Staff Management"],
+        responses={200: StaffUserSerializer},
+        operation_id="v1_accounts_staff_member_retrieve"
+    )
+    def get(self, request, pk):
+        staff_user = self.get_object(pk)
+        return Response(StaffUserSerializer(staff_user).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Accounts - Staff Management"],
+        request=StaffUpdateSerializer,
+        responses={200: StaffUserSerializer},
+        operation_id="v1_accounts_staff_member_update"
+    )
+    @transaction.atomic
+    def patch(self, request, pk):
+        staff_user = self.get_object(pk)
+
+        # Protect modifying one's own staff account via staff management
+        if staff_user.id == request.user.id and not request.user.is_superuser:
+            raise PermissionDenied("You cannot modify your own staff roles through this endpoint.")
+
+        serializer = StaffUpdateSerializer(staff_user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        role_codes = serializer.validated_data.pop("role_codes", None)
+        serializer.save()
+
+        # Update dynamic role assignments if provided
+        if role_codes is not None:
+            # Sync roles: revoke unmentioned, assign new
+            current_roles = get_user_roles(staff_user)
+            current_codes = set(current_roles.values_list("code", flat=True))
+            desired_codes = set(c.strip().lower() for c in role_codes)
+
+            to_remove = current_codes - desired_codes
+            to_add = desired_codes - current_codes
+
+            for code in to_remove:
+                role = Role.objects.get(code=code)
+                remove_role_from_user(user=staff_user, role=role, removed_by=request.user)
+
+            for code in to_add:
+                role = Role.objects.get(code=code, is_active=True)
+                assign_role_to_user(user=staff_user, role=role, assigned_by=request.user)
+
+        return Response(StaffUserSerializer(staff_user).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Accounts - Staff Management"],
+        responses={200: OpenApiResponse(description="Staff user deactivated.")},
+        operation_id="v1_accounts_staff_member_delete"
+    )
+    @transaction.atomic
+    def delete(self, request, pk):
+        staff_user = self.get_object(pk)
+
+        if staff_user.id == request.user.id:
+            raise PermissionDenied("You cannot deactivate your own staff account.")
+
+        # Protection: Deactivating a Store Owner checks if other owners exist
+        if has_role(staff_user, STORE_OWNER_ROLE_CODE):
+            active_owners = UserRoleAssignment.objects.filter(
+                role__code=STORE_OWNER_ROLE_CODE,
+                is_active=True,
+                user__is_active=True
+            ).exclude(user=staff_user).count()
+
+            if active_owners == 0:
+                raise ValidationError("Cannot deactivate the last active Store Owner of this installation.")
+
+        # Soft deactivation
+        staff_user.is_active = False
+        staff_user.status = User.AccountStatus.INACTIVE
+        staff_user.save(update_fields=["is_active", "status", "updated_at"])
+
+        # Deactivate role assignments
+        UserRoleAssignment.objects.filter(user=staff_user, is_active=True).update(is_active=False)
+        blacklist_user_tokens(staff_user)
+
+        return Response(
+            {"message": f"Staff user '{staff_user.email}' deactivated successfully."},
+            status=status.HTTP_200_OK
+        )

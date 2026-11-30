@@ -1,0 +1,3 @@
+"""
+Vendor & Seller Marketplace application.
+"""
