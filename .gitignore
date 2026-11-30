@@ -3,12 +3,10 @@
 .env.*
 !.env.example
 
-
 # 2. Python Virtual Environment
 venv/
 env/
 .venv/
-ENV/
 backend/venv/
 
 
@@ -42,7 +40,6 @@ backend/staticfiles/
 
 
 # 7. IDE & OS files
-
 .vscode/
 .idea/
 .DS_Store
