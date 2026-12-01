@@ -33,7 +33,7 @@ def generate_unique_slug(instance, source_text: str, slug_field_name: str = "slu
     return slug
 
 
-#  CATEGORY MODEL
+# CATEGORY MODEL
 
 class Category(BaseModel):
     """
@@ -115,11 +115,11 @@ class Category(BaseModel):
         """
         super().clean()
         if self.parent_id:
-            # 1. Prevent self-parenting
+            # Prevent self-parenting
             if self.pk and self.parent_id == self.pk:
                 raise ValidationError({"parent": "A category cannot be its own parent."})
 
-            # 2. Prevent circular reference: ensure proposed parent is not a descendant of self
+            # Prevent circular reference: ensure proposed parent is not a descendant of self
             if self.pk:
                 current_ancestor = self.parent
                 visited = set()
@@ -158,7 +158,7 @@ class Category(BaseModel):
         return self.name
 
 
-# 2. BRAND MODEL
+# BRAND MODEL
 
 class Brand(BaseModel):
     """
@@ -218,8 +218,228 @@ class Brand(BaseModel):
         return self.name
 
 
+# ATTRIBUTE DEFINITION MODEL (MASTER ATTRIBUTE REGISTRY)
 
-#  PRODUCT MODEL
+class AttributeDefinition(BaseModel):
+    """
+    Master registry of all dynamic specifications and attributes across all verticals.
+    (e.g., Color, Size, RAM, Storage, Processor, Material, Weight, Pack Size, Screen Size).
+    """
+
+    class DataType(models.TextChoices):
+        TEXT = "text", "Text"
+        INTEGER = "integer", "Integer"
+        DECIMAL = "decimal", "Decimal"
+        BOOLEAN = "boolean", "Boolean"
+        SELECT = "select", "Select (Single)"
+        MULTISELECT = "multiselect", "Multi-Select"
+        DATE = "date", "Date"
+
+    name = models.CharField(
+        max_length=255,
+        db_index=True,
+        help_text="Human-readable attribute name (e.g. 'RAM', 'Screen Size', 'Shoe Size').",
+    )
+    code = models.SlugField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        help_text="Unique, stable identifier used in dynamic JSON attribute maps (e.g. 'ram', 'screen_size').",
+    )
+    data_type = models.CharField(
+        max_length=20,
+        choices=DataType.choices,
+        default=DataType.TEXT,
+        db_index=True,
+        help_text="Data type for validating stored attribute values.",
+    )
+    description = models.TextField(
+        blank=True,
+        default="",
+        help_text="Detailed description of what this specification measures or represents.",
+    )
+    unit = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        help_text="Unit of measurement if applicable (e.g. 'GB', 'kg', 'cm', 'mAh', 'W').",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Whether this attribute is active and available for product assignment.",
+    )
+
+    class Meta:
+        verbose_name = "Attribute Definition"
+        verbose_name_plural = "Attribute Definitions"
+        ordering = ["name"]
+        indexes = [
+            models.Index(fields=["is_active", "data_type"], name="attr_active_type_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.code:
+            self.code = self.code.strip().lower().replace("-", "_")
+
+    def save(self, *args, **kwargs):
+        if not self.code and self.name:
+            self.code = slugify(self.name).replace("-", "_")
+        if self.code:
+            self.code = self.code.strip().lower().replace("-", "_")
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        unit_str = f" ({self.unit})" if self.unit else ""
+        return f"{self.name}{unit_str} [{self.code}]"
+
+
+
+# ATTRIBUTE OPTION MODEL
+
+class AttributeOption(BaseModel):
+    """
+    Standard predefined choices for Select and MultiSelect attributes
+    (e.g., RAM: ['4GB', '8GB', '16GB'], Color: ['Black', 'White', 'Blue'], Size: ['S', 'M', 'L', 'XL']).
+    """
+
+    attribute = models.ForeignKey(
+        AttributeDefinition,
+        on_delete=models.CASCADE,
+        related_name="options",
+        help_text="Parent attribute definition to which this option belongs.",
+    )
+    label = models.CharField(
+        max_length=255,
+        help_text="Customer-facing display label (e.g. '8 GB DDR5', 'Midnight Black').",
+    )
+    value = models.CharField(
+        max_length=255,
+        help_text="Stable canonical value stored in product JSON attributes (e.g. '8gb', 'midnight_black').",
+    )
+    display_order = models.PositiveIntegerField(
+        default=0,
+        db_index=True,
+        help_text="Sorting order in dropdowns/selectors (lower values appear first).",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Toggles option availability for new products and variants without affecting historical data.",
+    )
+
+    class Meta:
+        verbose_name = "Attribute Option"
+        verbose_name_plural = "Attribute Options"
+        ordering = ["display_order", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["attribute", "value"],
+                name="unique_option_per_attribute",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["attribute", "is_active", "display_order"], name="opt_attr_act_order_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.value:
+            self.value = self.value.strip().lower().replace("-", "_")
+
+    def save(self, *args, **kwargs):
+        if self.value:
+            self.value = self.value.strip().lower().replace("-", "_")
+        elif self.label:
+            self.value = slugify(self.label).replace("-", "_")
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.attribute.name}: {self.label} ({self.value})"
+
+
+
+# CATEGORY ATTRIBUTE MODEL (CATEGORY-ATTRIBUTE MAPPING)
+
+class CategoryAttribute(BaseModel):
+    """
+    Maps dynamic attributes to specific categories with configuration flags.
+    Determines whether an attribute is required, filterable, searchable,
+    or forms purchasable variants for products in this category.
+    """
+
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.CASCADE,
+        related_name="category_attributes",
+        help_text="Category configured to use this attribute.",
+    )
+    attribute = models.ForeignKey(
+        AttributeDefinition,
+        on_delete=models.CASCADE,
+        related_name="category_attributes",
+        help_text="Attribute definition assigned to this category.",
+    )
+    is_required = models.BooleanField(
+        default=False,
+        help_text="If True, products in this category must provide a value for this attribute.",
+    )
+    is_filterable = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="If True, this attribute is exposed as a faceted filter in storefront product listings.",
+    )
+    is_searchable = models.BooleanField(
+        default=False,
+        help_text="If True, values of this attribute are indexed for free-text search queries.",
+    )
+    is_variant_attribute = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="If True, this attribute defines purchasable product variants (e.g. Size, Color, Storage).",
+    )
+    display_order = models.PositiveIntegerField(
+        default=0,
+        db_index=True,
+        help_text="Display order in category specification forms and product detail pages.",
+    )
+    validation_config = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Optional custom validation constraints (e.g. {'min': 0, 'max': 1000, 'regex': '...'}).",
+    )
+
+    class Meta:
+        verbose_name = "Category Attribute"
+        verbose_name_plural = "Category Attributes"
+        ordering = ["display_order", "created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "attribute"],
+                name="unique_category_attribute_mapping",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["category", "is_filterable"], name="cat_attr_filter_idx"),
+            models.Index(fields=["category", "is_variant_attribute"], name="cat_attr_variant_idx"),
+        ]
+
+    def __str__(self):
+        flags = []
+        if self.is_required:
+            flags.append("Required")
+        if self.is_variant_attribute:
+            flags.append("Variant")
+        if self.is_filterable:
+            flags.append("Filterable")
+        tag = f" [{', '.join(flags)}]" if flags else ""
+        return f"{self.category.name} -> {self.attribute.name}{tag}"
+
+
+# PRODUCT MODEL
 
 class Product(BaseModel):
     """
@@ -339,14 +559,110 @@ class Product(BaseModel):
         return f"{self.name} ({self.sku})"
 
 
-# ============================================================================
+
+# PRODUCT VARIANT MODEL
+def compute_canonical_combination_key(attributes: dict) -> str:
+    """
+    Computes a deterministic canonical key from an attributes dict.
+    Sorts keys and normalizes values to lower-case string representations.
+    Example: {'color': 'Black', 'storage': '256GB'} -> 'color:black|storage:256gb'
+    """
+    if not attributes or not isinstance(attributes, dict):
+        return ""
+    sorted_pairs = []
+    for k in sorted(attributes.keys()):
+        val = attributes[k]
+        if isinstance(val, list):
+            val_str = ",".join(sorted(str(v).strip().lower() for v in val))
+        else:
+            val_str = str(val).strip().lower()
+        sorted_pairs.append(f"{str(k).strip().lower()}:{val_str}")
+    return "|".join(sorted_pairs)
+
+
+class ProductVariant(BaseModel):
+    """
+    Purchasable product combination (e.g., T-Shirt Black + M, Smartphone 8GB + 256GB Black).
+    Combines with 'pricing' and 'inventory' modules for variant-level price & stock management.
+    """
+
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="variants",
+        help_text="Parent product to which this variant belongs.",
+    )
+    sku = models.CharField(
+        max_length=100,
+        unique=True,
+        db_index=True,
+        help_text="Unique Stock Keeping Unit for this specific variant combination.",
+    )
+    attributes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Key-value mapping of variant-specific attributes (e.g. {'color': 'black', 'storage': '256gb'}).",
+    )
+    combination_key = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Deterministic canonical representation of variant attributes to enforce combination uniqueness.",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Toggles visibility and purchasability of this specific variant.",
+    )
+    display_order = models.PositiveIntegerField(
+        default=0,
+        db_index=True,
+        help_text="Sort order for listing variants on product detail pages.",
+    )
+
+    class Meta:
+        verbose_name = "Product Variant"
+        verbose_name_plural = "Product Variants"
+        ordering = ["display_order", "-created_at"]
+        constraints = [
+            # Enforce combination uniqueness per product at database level
+            models.UniqueConstraint(
+                fields=["product", "combination_key"],
+                name="unique_product_variant_combination",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["product", "is_active", "display_order"], name="prod_var_act_order_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.sku:
+            self.sku = self.sku.strip().upper()
+        if self.attributes is not None and not isinstance(self.attributes, dict):
+            raise ValidationError({"attributes": "Variant attributes must be a valid JSON dictionary."})
+        self.combination_key = compute_canonical_combination_key(self.attributes or {})
+
+    def save(self, *args, **kwargs):
+        if self.sku:
+            self.sku = self.sku.strip().upper()
+        self.combination_key = compute_canonical_combination_key(self.attributes or {})
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.product.name} - {self.sku} ({self.combination_key or 'default'})"
+
+
+
 # PRODUCT IMAGE MODEL
-# ============================================================================
 
 class ProductImage(BaseModel):
     """
     Product gallery image supporting multi-image galleries with at most
     one primary thumbnail image enforced at database level.
+    Supports optional variant-level assignment.
     """
 
     product = models.ForeignKey(
@@ -354,6 +670,14 @@ class ProductImage(BaseModel):
         on_delete=models.CASCADE,
         related_name="images",
         help_text="Product to which this image belongs.",
+    )
+    variant = models.ForeignKey(
+        ProductVariant,
+        on_delete=models.SET_NULL,
+        related_name="images",
+        null=True,
+        blank=True,
+        help_text="Optional variant assignment for variant-specific gallery images.",
     )
     image = models.ImageField(
         upload_to="products/images/",
