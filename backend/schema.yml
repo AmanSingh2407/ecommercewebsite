@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: Multi-Tenant E-commerce API
+  title: MindManthan Universal E-Commerce API
   version: 1.0.0
-  description: API documentation for the Multi-Tenant E-commerce SaaS Platform.
+  description: API documentation for the MindManthan Universal E-Commerce Backend.
 paths:
   /api/v1/accounts/addresses/:
     get:
@@ -780,7 +780,6 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/VerifyEmail'
-        required: true
       security:
       - jwtAuth: []
       - {}
@@ -1118,6 +1117,1670 @@ paths:
       - {}
       responses:
         '200':
+          description: No response body
+  /api/v1/catalog/attribute-options/:
+    get:
+      operationId: v1_catalog_attribute_options_list
+      description: API for managing options for Select/MultiSelect attributes.
+      summary: List attribute options
+      parameters:
+      - in: query
+        name: attribute
+        schema:
+          type: string
+        description: Filter by AttributeDefinition UUID.
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status.
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Catalog - Attribute Options
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttributeOptionList'
+          description: ''
+    post:
+      operationId: v1_catalog_attribute_options_create
+      description: API for managing options for Select/MultiSelect attributes.
+      summary: Create option for attribute
+      tags:
+      - Catalog - Attribute Options
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeOption'
+          description: ''
+  /api/v1/catalog/attribute-options/{id}/:
+    get:
+      operationId: v1_catalog_attribute_options_retrieve
+      description: API for managing options for Select/MultiSelect attributes.
+      summary: Retrieve option detail
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Option.
+        required: true
+      tags:
+      - Catalog - Attribute Options
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeOption'
+          description: ''
+    put:
+      operationId: v1_catalog_attribute_options_update
+      description: API for managing options for Select/MultiSelect attributes.
+      summary: Update option
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Option.
+        required: true
+      tags:
+      - Catalog - Attribute Options
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttributeOption'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeOption'
+          description: ''
+    patch:
+      operationId: v1_catalog_attribute_options_partial_update
+      description: API for managing options for Select/MultiSelect attributes.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Option.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeOption'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeOption'
+          description: ''
+    delete:
+      operationId: v1_catalog_attribute_options_destroy
+      description: API for managing options for Select/MultiSelect attributes.
+      summary: Delete option
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Option.
+        required: true
+      tags:
+      - Catalog - Attribute Options
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/attributes/:
+    get:
+      operationId: v1_catalog_attributes_list
+      description: Retrieves a paginated list of all platform attribute definitions
+        and their options.
+      summary: List attribute definitions
+      parameters:
+      - in: query
+        name: code
+        schema:
+          type: string
+        description: Filter by exact attribute code.
+      - in: query
+        name: data_type
+        schema:
+          type: string
+        description: Filter by data_type.
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status.
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search by name or code.
+      tags:
+      - Catalog - Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAttributeDefinitionList'
+          description: ''
+    post:
+      operationId: v1_catalog_attributes_create
+      description: API for managing master Attribute Definitions.
+      summary: Create attribute definition
+      tags:
+      - Catalog - Attributes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeDefinition'
+          description: ''
+  /api/v1/catalog/attributes/{id}/:
+    get:
+      operationId: v1_catalog_attributes_retrieve
+      description: API for managing master Attribute Definitions.
+      summary: Retrieve attribute definition
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Definition.
+        required: true
+      tags:
+      - Catalog - Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeDefinition'
+          description: ''
+    put:
+      operationId: v1_catalog_attributes_update
+      description: API for managing master Attribute Definitions.
+      summary: Update attribute definition
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Definition.
+        required: true
+      tags:
+      - Catalog - Attributes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttributeDefinition'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeDefinition'
+          description: ''
+    patch:
+      operationId: v1_catalog_attributes_partial_update
+      description: API for managing master Attribute Definitions.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Definition.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeDefinition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeDefinition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAttributeDefinition'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttributeDefinition'
+          description: ''
+    delete:
+      operationId: v1_catalog_attributes_destroy
+      description: API for managing master Attribute Definitions.
+      summary: Delete attribute definition
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Attribute Definition.
+        required: true
+      tags:
+      - Catalog - Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/brands/:
+    get:
+      operationId: v1_catalog_brands_list
+      description: Retrieves a paginated list of brands/manufacturers. Public clients
+        see active brands only. Authorized staff possessing 'catalog.category.manage'
+        see all brands and can filter by is_active. products_count is optimized via
+        query prefetch/annotation.
+      summary: List brands
+      parameters:
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status (authorized staff only).
+      - in: query
+        name: ordering
+        schema:
+          type: string
+        description: Field to order results by (e.g. 'name', '-created_at').
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search query against brand name or slug.
+      - in: query
+        name: slug
+        schema:
+          type: string
+        description: Exact slug lookup.
+      tags:
+      - Catalog - Brands
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBrandList'
+          description: ''
+    post:
+      operationId: v1_catalog_brands_create
+      description: Creates a new brand profile. Restricted to staff with 'catalog.category.manage'.
+      summary: Create a new brand
+      tags:
+      - Catalog - Brands
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Brand'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Brand'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Brand'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+          description: ''
+  /api/v1/catalog/brands/{id}/:
+    get:
+      operationId: v1_catalog_brands_retrieve
+      description: Retrieves detailed profile information for a single brand by UUID.
+        Public clients receive 404 for inactive brands.
+      summary: Retrieve brand details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Brand.
+        required: true
+      tags:
+      - Catalog - Brands
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+          description: ''
+    put:
+      operationId: v1_catalog_brands_update
+      description: Replaces all editable fields of a brand. Restricted to staff with
+        'catalog.category.manage'.
+      summary: Update a brand (Full)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Brand.
+        required: true
+      tags:
+      - Catalog - Brands
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Brand'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Brand'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Brand'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+          description: ''
+    patch:
+      operationId: v1_catalog_brands_partial_update
+      description: Updates specific fields of a brand. Restricted to staff with 'catalog.category.manage'.
+      summary: Update a brand (Partial)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Brand.
+        required: true
+      tags:
+      - Catalog - Brands
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBrand'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBrand'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBrand'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+          description: ''
+    delete:
+      operationId: v1_catalog_brands_destroy
+      description: 'Deletes an existing brand. Safely handles RESTRICT relationships:
+        returns 409 Conflict if brand is associated with products.'
+      summary: Delete a brand
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Brand.
+        required: true
+      tags:
+      - Catalog - Brands
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/categories/:
+    get:
+      operationId: v1_catalog_categories_list
+      description: Retrieves a paginated list of categories. Public clients see active
+        categories only. Authorized staff possessing 'catalog.category.manage' see
+        all categories and can filter by is_active.
+      summary: List categories
+      parameters:
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status (authorized staff only).
+      - in: query
+        name: is_root
+        schema:
+          type: boolean
+        description: Filter for top-level root categories (parent is null).
+      - in: query
+        name: ordering
+        schema:
+          type: string
+        description: Field to order results by (e.g. 'display_order', 'name', '-created_at').
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: parent
+        schema:
+          type: string
+        description: Filter by parent category UUID, or 'null'/'root' for root-level
+          categories.
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search query against category name or slug.
+      - in: query
+        name: slug
+        schema:
+          type: string
+        description: Exact slug lookup.
+      tags:
+      - Catalog - Categories
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoryList'
+          description: ''
+    post:
+      operationId: v1_catalog_categories_create
+      description: Creates a new category. Restricted to staff with 'catalog.category.manage'.
+      summary: Create a new category
+      tags:
+      - Catalog - Categories
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Category'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Category'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Category'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/catalog/categories/{id}/:
+    get:
+      operationId: v1_catalog_categories_retrieve
+      description: Retrieves detailed information for a single category by UUID. Public
+        clients receive 404 for inactive categories.
+      summary: Retrieve category details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category.
+        required: true
+      tags:
+      - Catalog - Categories
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+    put:
+      operationId: v1_catalog_categories_update
+      description: Replaces all editable fields of a category. Restricted to staff
+        with 'catalog.category.manage'.
+      summary: Update a category (Full)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category.
+        required: true
+      tags:
+      - Catalog - Categories
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Category'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Category'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Category'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+    patch:
+      operationId: v1_catalog_categories_partial_update
+      description: Updates specific fields of a category. Restricted to staff with
+        'catalog.category.manage'.
+      summary: Update a category (Partial)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category.
+        required: true
+      tags:
+      - Catalog - Categories
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+    delete:
+      operationId: v1_catalog_categories_destroy
+      description: 'Deletes an existing category. Safely handles RESTRICT relationships:
+        returns 409 Conflict if category contains subcategories or products.'
+      summary: Delete a category
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category.
+        required: true
+      tags:
+      - Catalog - Categories
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/categories/{id}/configuration/:
+    get:
+      operationId: v1_catalog_categories_configuration_retrieve
+      description: Returns dynamic form configuration (attributes, data types, units,
+        options) for product creation.
+      summary: Retrieve dynamic category configuration
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category.
+        required: true
+      tags:
+      - Catalog - Categories
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryConfiguration'
+          description: ''
+  /api/v1/catalog/category-attributes/:
+    get:
+      operationId: v1_catalog_category_attributes_list
+      description: API for managing Category-Attribute mappings.
+      summary: List category attribute mappings
+      parameters:
+      - in: query
+        name: attribute
+        schema:
+          type: string
+        description: Filter by Attribute UUID.
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Filter by Category UUID.
+      - in: query
+        name: is_filterable
+        schema:
+          type: boolean
+        description: Filter by filterable status.
+      - in: query
+        name: is_variant_attribute
+        schema:
+          type: boolean
+        description: Filter by variant status.
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - Catalog - Category Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoryAttributeList'
+          description: ''
+    post:
+      operationId: v1_catalog_category_attributes_create
+      description: API for managing Category-Attribute mappings.
+      summary: Map attribute to category
+      tags:
+      - Catalog - Category Attributes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryAttribute'
+          description: ''
+  /api/v1/catalog/category-attributes/{id}/:
+    get:
+      operationId: v1_catalog_category_attributes_retrieve
+      description: API for managing Category-Attribute mappings.
+      summary: Retrieve mapping detail
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category Attribute.
+        required: true
+      tags:
+      - Catalog - Category Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryAttribute'
+          description: ''
+    put:
+      operationId: v1_catalog_category_attributes_update
+      description: API for managing Category-Attribute mappings.
+      summary: Update mapping configuration
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category Attribute.
+        required: true
+      tags:
+      - Catalog - Category Attributes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CategoryAttribute'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryAttribute'
+          description: ''
+    patch:
+      operationId: v1_catalog_category_attributes_partial_update
+      description: API for managing Category-Attribute mappings.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category Attribute.
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCategoryAttribute'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCategoryAttribute'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCategoryAttribute'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryAttribute'
+          description: ''
+    delete:
+      operationId: v1_catalog_category_attributes_destroy
+      description: API for managing Category-Attribute mappings.
+      summary: Remove attribute from category
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this Category Attribute.
+        required: true
+      tags:
+      - Catalog - Category Attributes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/products/:
+    get:
+      operationId: v1_catalog_products_list
+      description: Retrieves a paginated list of products. Public clients see active
+        products only (where category and ancestors are also active). Staff with 'catalog.product.view'
+        see all products and can filter by is_active.
+      summary: List products
+      parameters:
+      - in: query
+        name: brand
+        schema:
+          type: string
+        description: Filter by Brand UUID (or 'null').
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Filter by Category UUID.
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status (staff only).
+      - in: query
+        name: is_featured
+        schema:
+          type: boolean
+        description: Filter by featured status.
+      - in: query
+        name: ordering
+        schema:
+          type: string
+        description: Order by name, sku, created_at, -created_at.
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search by name, SKU, slug, or description.
+      - in: query
+        name: slug
+        schema:
+          type: string
+        description: Filter by exact slug.
+      tags:
+      - Catalog - Products
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductList'
+          description: ''
+    post:
+      operationId: v1_catalog_products_create
+      description: Creates a new product. Requires 'catalog.product.create' permission.
+      summary: Create product
+      tags:
+      - Catalog - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/catalog/products/{id}/:
+    get:
+      operationId: v1_catalog_products_retrieve
+      description: Retrieves full product details including images and primary image.
+      summary: Retrieve product detail
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Products
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    put:
+      operationId: v1_catalog_products_update
+      description: Updates all product fields. Requires 'catalog.product.update' permission.
+      summary: Update product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    patch:
+      operationId: v1_catalog_products_partial_update
+      description: Partially updates product fields. Requires 'catalog.product.update'
+        permission.
+      summary: Partial update product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    delete:
+      operationId: v1_catalog_products_destroy
+      description: Safely deletes a product and cleans up image storage. Requires
+        'catalog.product.delete' permission.
+      summary: Delete product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Products
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/products/{id}/images/:
+    get:
+      operationId: v1_catalog_products_images_retrieve
+      description: |-
+        GET: Lists all gallery images for this product.
+        POST: Uploads a new product image (requires 'catalog.product.update').
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    post:
+      operationId: v1_catalog_products_images_create
+      description: |-
+        GET: Lists all gallery images for this product.
+        POST: Uploads a new product image (requires 'catalog.product.update').
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/catalog/products/{id}/images/{image_id}/:
+    patch:
+      operationId: v1_catalog_products_images_partial_update
+      description: |-
+        PATCH: Updates image metadata (alt_text, display_order, is_primary).
+        DELETE: Deletes image and cleans up file storage.
+        Requires 'catalog.product.update'.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: image_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProduct'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+    delete:
+      operationId: v1_catalog_products_images_destroy
+      description: |-
+        PATCH: Updates image metadata (alt_text, display_order, is_primary).
+        DELETE: Deletes image and cleans up file storage.
+        Requires 'catalog.product.update'.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: image_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/catalog/products/{id}/images/{image_id}/set-primary/:
+    post:
+      operationId: v1_catalog_products_images_set_primary_create
+      description: |-
+        Atomically marks the specified image as primary, unmarking any previous primary image.
+        Requires 'catalog.product.update'.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: image_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+          description: ''
+  /api/v1/catalog/products/{id}/variants/:
+    get:
+      operationId: v1_catalog_products_variants_list
+      description: |-
+        Nested endpoint to list or create variants for this product.
+        GET: Public see active variants only; staff see all.
+        POST: Requires 'catalog.product.update'.
+      summary: List or create variants for a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - Catalog - Products
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductVariantList'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+    post:
+      operationId: v1_catalog_products_variants_create
+      description: |-
+        Nested endpoint to list or create variants for this product.
+        GET: Public see active variants only; staff see all.
+        POST: Requires 'catalog.product.update'.
+      summary: List or create variants for a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - Catalog - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Product'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Product'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductVariantList'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+  /api/v1/catalog/variants/:
+    get:
+      operationId: v1_catalog_variants_list
+      description: API for managing purchasable Product Variants.
+      summary: List product variants
+      parameters:
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+        description: Filter by active status (staff only).
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: query
+        name: product
+        schema:
+          type: string
+        description: Filter by Product UUID.
+      - in: query
+        name: sku
+        schema:
+          type: string
+        description: Filter by exact variant SKU.
+      tags:
+      - Catalog - Product Variants
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductVariantList'
+          description: ''
+    post:
+      operationId: v1_catalog_variants_create
+      description: API for managing purchasable Product Variants.
+      summary: Create product variant
+      tags:
+      - Catalog - Product Variants
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+  /api/v1/catalog/variants/{id}/:
+    get:
+      operationId: v1_catalog_variants_retrieve
+      description: API for managing purchasable Product Variants.
+      summary: Retrieve variant detail
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Product Variants
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+    put:
+      operationId: v1_catalog_variants_update
+      description: API for managing purchasable Product Variants.
+      summary: Update product variant
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Product Variants
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductVariant'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+    patch:
+      operationId: v1_catalog_variants_partial_update
+      description: API for managing purchasable Product Variants.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - v1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProductVariant'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProductVariant'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProductVariant'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVariant'
+          description: ''
+    delete:
+      operationId: v1_catalog_variants_destroy
+      description: API for managing purchasable Product Variants.
+      summary: Delete product variant
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - Catalog - Product Variants
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
           description: No response body
   /api/v1/checkout/:
     get:
@@ -1880,6 +3543,377 @@ components:
         * `home` - Home
         * `work` - Work
         * `other` - Other
+    AttributeDefinition:
+      type: object
+      description: |-
+        Serializer for AttributeDefinition master registry.
+        Includes nested active and inactive options.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Human-readable attribute name (e.g. 'RAM', 'Screen Size', 'Shoe
+            Size').
+          maxLength: 255
+        code:
+          description: Unique stable code (e.g. 'ram', 'color'). Auto-generated from
+            name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        data_type:
+          allOf:
+          - $ref: '#/components/schemas/DataTypeEnum'
+          description: |-
+            Data type for validating stored attribute values.
+
+            * `text` - Text
+            * `integer` - Integer
+            * `decimal` - Decimal
+            * `boolean` - Boolean
+            * `select` - Select (Single)
+            * `multiselect` - Multi-Select
+            * `date` - Date
+        description:
+          type: string
+          description: Detailed description of what this specification measures or
+            represents.
+        unit:
+          type: string
+          description: Unit of measurement if applicable (e.g. 'GB', 'kg', 'cm', 'mAh',
+            'W').
+          maxLength: 50
+        is_active:
+          type: boolean
+          description: Whether this attribute is active and available for product
+            assignment.
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttributeOption'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - options
+      - updated_at
+    AttributeOption:
+      type: object
+      description: Serializer for predefined options of Select/MultiSelect attributes.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        attribute:
+          type: string
+          format: uuid
+          description: Parent AttributeDefinition UUID.
+        label:
+          type: string
+          description: Customer-facing display label (e.g. '8 GB DDR5', 'Midnight
+            Black').
+          maxLength: 255
+        value:
+          type: string
+          description: Stable canonical value stored in product JSON attributes (e.g.
+            '8gb', 'midnight_black').
+          maxLength: 255
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sorting order in dropdowns/selectors (lower values appear first).
+        is_active:
+          type: boolean
+          description: Toggles option availability for new products and variants without
+            affecting historical data.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - label
+      - updated_at
+      - value
+    Brand:
+      type: object
+      description: |-
+        Brand / Manufacturer serializer.
+        Handles brand profile details, optional website URL, logo validation,
+        and URL slug uniqueness.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Brand or manufacturer name (e.g. 'Apple', 'Nike', 'Organic
+            Harvest').
+          maxLength: 255
+        slug:
+          description: Unique URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          nullable: true
+          description: Optional detailed brand background or manufacturer overview.
+        logo:
+          type: string
+          format: uri
+          nullable: true
+          description: Brand logo image.
+        website:
+          nullable: true
+          description: Optional official brand website URL.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        is_active:
+          type: boolean
+          description: Toggles visibility of this brand across catalog filters.
+        products_count:
+          type: integer
+          readOnly: true
+          description: Total number of products associated with this brand.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - products_count
+      - updated_at
+    Category:
+      type: object
+      description: |-
+        Universal Category serializer supporting nested subcategories.
+        Enforces self-parent prevention, ancestor circularity detection,
+        and active-parent validation.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Human-readable category name (e.g. 'Men's Clothing', 'Fresh
+            Fruits').
+          maxLength: 255
+        slug:
+          description: Unique URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          description: Detailed category description for storefront and SEO.
+        image:
+          type: string
+          format: uri
+          nullable: true
+          description: Category banner or representative thumbnail image.
+        parent:
+          type: string
+          format: uuid
+          nullable: true
+          description: UUID of parent category for nested hierarchy. Set null for
+            root category.
+        parent_name:
+          type: string
+          readOnly: true
+          description: Human-readable name of the parent category.
+        parent_slug:
+          type: string
+          readOnly: true
+          description: URL slug of the parent category.
+        ancestors:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: Ordered list of ancestor categories from root to immediate
+            parent.
+          readOnly: true
+        is_active:
+          type: boolean
+          description: Toggles storefront visibility of this category and its products.
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sort order for catalog navigation menus (lower numbers display
+            first).
+        seo_title:
+          type: string
+          description: Custom HTML title tag for search engine optimization.
+          maxLength: 255
+        seo_description:
+          type: string
+          description: Meta description snippet for search engine indexing.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - ancestors
+      - created_at
+      - id
+      - name
+      - parent_name
+      - parent_slug
+      - updated_at
+    CategoryAttribute:
+      type: object
+      description: Serializer for mapping Attributes to Categories.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          format: uuid
+          description: Category UUID.
+        category_name:
+          type: string
+          readOnly: true
+        attribute:
+          type: string
+          format: uuid
+          description: AttributeDefinition UUID.
+        attribute_name:
+          type: string
+          readOnly: true
+        attribute_code:
+          type: string
+          readOnly: true
+        data_type:
+          type: string
+          readOnly: true
+        unit:
+          type: string
+          readOnly: true
+        is_required:
+          type: boolean
+          description: If True, products in this category must provide a value for
+            this attribute.
+        is_filterable:
+          type: boolean
+          description: If True, this attribute is exposed as a faceted filter in storefront
+            product listings.
+        is_searchable:
+          type: boolean
+          description: If True, values of this attribute are indexed for free-text
+            search queries.
+        is_variant_attribute:
+          type: boolean
+          description: If True, this attribute defines purchasable product variants
+            (e.g. Size, Color, Storage).
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Display order in category specification forms and product detail
+            pages.
+        validation_config:
+          description: 'Optional custom validation constraints (e.g. {''min'': 0,
+            ''max'': 1000, ''regex'': ''...''}).'
+        options:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: Returns active options for Select/MultiSelect attributes.
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - attribute
+      - attribute_code
+      - attribute_name
+      - category
+      - category_name
+      - created_at
+      - data_type
+      - id
+      - options
+      - unit
+      - updated_at
+    CategoryConfiguration:
+      type: object
+      description: |-
+        Returns full dynamic product creation form configuration for a category.
+        Frontend consumes this payload to dynamically render all input widgets,
+        validation rules, units, and dropdown options.
+      properties:
+        category_id:
+          type: string
+          format: uuid
+        category_name:
+          type: string
+        category_slug:
+          type: string
+        attributes:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - attributes
+      - category_id
+      - category_name
+      - category_slug
     ChangePassword:
       type: object
       description: Authenticated change password serializer.
@@ -1913,6 +3947,24 @@ components:
       required:
       - email
       - password
+    DataTypeEnum:
+      enum:
+      - text
+      - integer
+      - decimal
+      - boolean
+      - select
+      - multiselect
+      - date
+      type: string
+      description: |-
+        * `text` - Text
+        * `integer` - Integer
+        * `decimal` - Decimal
+        * `boolean` - Boolean
+        * `select` - Select (Single)
+        * `multiselect` - Multi-Select
+        * `date` - Date
     Domain:
       type: object
       properties:
@@ -2026,6 +4078,167 @@ components:
       - is_superuser
       - permissions
       - roles
+    PaginatedAttributeDefinitionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttributeDefinition'
+    PaginatedAttributeOptionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttributeOption'
+    PaginatedBrandList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Brand'
+    PaginatedCategoryAttributeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryAttribute'
+    PaginatedCategoryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    PaginatedProductList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+    PaginatedProductVariantList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVariant'
     PatchedAddress:
       type: object
       description: Customer Address Serializer directly connected to User without
@@ -2073,6 +4286,314 @@ components:
           type: string
           format: date-time
           readOnly: true
+    PatchedAttributeDefinition:
+      type: object
+      description: |-
+        Serializer for AttributeDefinition master registry.
+        Includes nested active and inactive options.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Human-readable attribute name (e.g. 'RAM', 'Screen Size', 'Shoe
+            Size').
+          maxLength: 255
+        code:
+          description: Unique stable code (e.g. 'ram', 'color'). Auto-generated from
+            name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        data_type:
+          allOf:
+          - $ref: '#/components/schemas/DataTypeEnum'
+          description: |-
+            Data type for validating stored attribute values.
+
+            * `text` - Text
+            * `integer` - Integer
+            * `decimal` - Decimal
+            * `boolean` - Boolean
+            * `select` - Select (Single)
+            * `multiselect` - Multi-Select
+            * `date` - Date
+        description:
+          type: string
+          description: Detailed description of what this specification measures or
+            represents.
+        unit:
+          type: string
+          description: Unit of measurement if applicable (e.g. 'GB', 'kg', 'cm', 'mAh',
+            'W').
+          maxLength: 50
+        is_active:
+          type: boolean
+          description: Whether this attribute is active and available for product
+            assignment.
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttributeOption'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedAttributeOption:
+      type: object
+      description: Serializer for predefined options of Select/MultiSelect attributes.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        attribute:
+          type: string
+          format: uuid
+          description: Parent AttributeDefinition UUID.
+        label:
+          type: string
+          description: Customer-facing display label (e.g. '8 GB DDR5', 'Midnight
+            Black').
+          maxLength: 255
+        value:
+          type: string
+          description: Stable canonical value stored in product JSON attributes (e.g.
+            '8gb', 'midnight_black').
+          maxLength: 255
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sorting order in dropdowns/selectors (lower values appear first).
+        is_active:
+          type: boolean
+          description: Toggles option availability for new products and variants without
+            affecting historical data.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedBrand:
+      type: object
+      description: |-
+        Brand / Manufacturer serializer.
+        Handles brand profile details, optional website URL, logo validation,
+        and URL slug uniqueness.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Brand or manufacturer name (e.g. 'Apple', 'Nike', 'Organic
+            Harvest').
+          maxLength: 255
+        slug:
+          description: Unique URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          nullable: true
+          description: Optional detailed brand background or manufacturer overview.
+        logo:
+          type: string
+          format: uri
+          nullable: true
+          description: Brand logo image.
+        website:
+          nullable: true
+          description: Optional official brand website URL.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        is_active:
+          type: boolean
+          description: Toggles visibility of this brand across catalog filters.
+        products_count:
+          type: integer
+          readOnly: true
+          description: Total number of products associated with this brand.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedCategory:
+      type: object
+      description: |-
+        Universal Category serializer supporting nested subcategories.
+        Enforces self-parent prevention, ancestor circularity detection,
+        and active-parent validation.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Human-readable category name (e.g. 'Men's Clothing', 'Fresh
+            Fruits').
+          maxLength: 255
+        slug:
+          description: Unique URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        description:
+          type: string
+          description: Detailed category description for storefront and SEO.
+        image:
+          type: string
+          format: uri
+          nullable: true
+          description: Category banner or representative thumbnail image.
+        parent:
+          type: string
+          format: uuid
+          nullable: true
+          description: UUID of parent category for nested hierarchy. Set null for
+            root category.
+        parent_name:
+          type: string
+          readOnly: true
+          description: Human-readable name of the parent category.
+        parent_slug:
+          type: string
+          readOnly: true
+          description: URL slug of the parent category.
+        ancestors:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: Ordered list of ancestor categories from root to immediate
+            parent.
+          readOnly: true
+        is_active:
+          type: boolean
+          description: Toggles storefront visibility of this category and its products.
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sort order for catalog navigation menus (lower numbers display
+            first).
+        seo_title:
+          type: string
+          description: Custom HTML title tag for search engine optimization.
+          maxLength: 255
+        seo_description:
+          type: string
+          description: Meta description snippet for search engine indexing.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedCategoryAttribute:
+      type: object
+      description: Serializer for mapping Attributes to Categories.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        category:
+          type: string
+          format: uuid
+          description: Category UUID.
+        category_name:
+          type: string
+          readOnly: true
+        attribute:
+          type: string
+          format: uuid
+          description: AttributeDefinition UUID.
+        attribute_name:
+          type: string
+          readOnly: true
+        attribute_code:
+          type: string
+          readOnly: true
+        data_type:
+          type: string
+          readOnly: true
+        unit:
+          type: string
+          readOnly: true
+        is_required:
+          type: boolean
+          description: If True, products in this category must provide a value for
+            this attribute.
+        is_filterable:
+          type: boolean
+          description: If True, this attribute is exposed as a faceted filter in storefront
+            product listings.
+        is_searchable:
+          type: boolean
+          description: If True, values of this attribute are indexed for free-text
+            search queries.
+        is_variant_attribute:
+          type: boolean
+          description: If True, this attribute defines purchasable product variants
+            (e.g. Size, Color, Storage).
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Display order in category specification forms and product detail
+            pages.
+        validation_config:
+          description: 'Optional custom validation constraints (e.g. {''min'': 0,
+            ''max'': 1000, ''regex'': ''...''}).'
+        options:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: Returns active options for Select/MultiSelect attributes.
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
     PatchedDomain:
       type: object
       properties:
@@ -2086,6 +4607,156 @@ components:
           type: boolean
         is_verified:
           type: boolean
+          readOnly: true
+    PatchedProduct:
+      type: object
+      description: |-
+        Universal Product serializer for any retail vertical.
+        Enforces SKU normalization, JSON attributes validation,
+        and active category/brand reference checks.
+        Includes nested read-only product images.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Full product title displayed to customers.
+          maxLength: 255
+        slug:
+          description: Unique SEO URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        sku:
+          type: string
+          description: 'Stock Keeping Unit: Unique primary business identifier.'
+          maxLength: 100
+        short_description:
+          type: string
+          description: Brief product summary displayed on cards and search results.
+        description:
+          type: string
+          description: Full detailed product specifications, features, and rich description.
+        category:
+          type: string
+          format: uuid
+          description: Primary category UUID assignment.
+        category_name:
+          type: string
+          readOnly: true
+          description: Human-readable primary category name.
+        brand:
+          type: string
+          format: uuid
+          nullable: true
+          description: Optional manufacturer or brand UUID.
+        brand_name:
+          type: string
+          readOnly: true
+          description: Human-readable brand name.
+        attributes:
+          description: 'Extensible key-value product specifications. Supports any
+            retail type (e.g. Fashion: {''size'': ''XL'', ''color'': ''Blue''}, Grocery:
+            {''unit'': ''1kg'', ''is_organic'': true}, Electronics: {''warranty'':
+            ''2yr'', ''storage'': ''256GB''}).'
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+          readOnly: true
+          description: List of purchasable product variants.
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductImage'
+          readOnly: true
+          description: List of gallery images associated with this product.
+        primary_image:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          description: Primary thumbnail image details for cards and listings.
+          readOnly: true
+        is_active:
+          type: boolean
+          description: Toggles whether this product is visible and purchasable in
+            the storefront.
+        is_featured:
+          type: boolean
+          description: Highlights this product on storefront homepages and banner
+            sections.
+        seo_title:
+          type: string
+          description: Custom HTML title tag for SEO.
+          maxLength: 255
+        seo_description:
+          type: string
+          description: Custom meta description for search engine listings.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedProductVariant:
+      type: object
+      description: |-
+        Serializer for purchasable ProductVariant combinations.
+        Validates variant attributes against category variant specifications,
+        enforces active options, and prevents duplicate combinations.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        product:
+          type: string
+          format: uuid
+          description: Product to which this variant belongs.
+        product_name:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          description: Unique Stock Keeping Unit for this specific variant combination.
+          maxLength: 100
+        attributes:
+          description: 'Key-value mapping of variant-specific attributes (e.g. {''color'':
+            ''black'', ''storage'': ''256gb''}).'
+        combination_key:
+          type: string
+          readOnly: true
+          default: ''
+          description: Deterministic canonical representation of variant attributes
+            to enforce combination uniqueness.
+        is_active:
+          type: boolean
+          description: Toggles visibility and purchasability of this specific variant.
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sort order for listing variants on product detail pages.
+        images:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
           readOnly: true
     PatchedRoleDetail:
       type: object
@@ -2408,6 +5079,220 @@ components:
       - id
       - module
       - name
+    Product:
+      type: object
+      description: |-
+        Universal Product serializer for any retail vertical.
+        Enforces SKU normalization, JSON attributes validation,
+        and active category/brand reference checks.
+        Includes nested read-only product images.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          description: Full product title displayed to customers.
+          maxLength: 255
+        slug:
+          description: Unique SEO URL slug. Auto-generated from name if omitted.
+          oneOf:
+          - type: string
+            maxLength: 255
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        sku:
+          type: string
+          description: 'Stock Keeping Unit: Unique primary business identifier.'
+          maxLength: 100
+        short_description:
+          type: string
+          description: Brief product summary displayed on cards and search results.
+        description:
+          type: string
+          description: Full detailed product specifications, features, and rich description.
+        category:
+          type: string
+          format: uuid
+          description: Primary category UUID assignment.
+        category_name:
+          type: string
+          readOnly: true
+          description: Human-readable primary category name.
+        brand:
+          type: string
+          format: uuid
+          nullable: true
+          description: Optional manufacturer or brand UUID.
+        brand_name:
+          type: string
+          readOnly: true
+          description: Human-readable brand name.
+        attributes:
+          description: 'Extensible key-value product specifications. Supports any
+            retail type (e.g. Fashion: {''size'': ''XL'', ''color'': ''Blue''}, Grocery:
+            {''unit'': ''1kg'', ''is_organic'': true}, Electronics: {''warranty'':
+            ''2yr'', ''storage'': ''256GB''}).'
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVariant'
+          readOnly: true
+          description: List of purchasable product variants.
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductImage'
+          readOnly: true
+          description: List of gallery images associated with this product.
+        primary_image:
+          type: object
+          additionalProperties: {}
+          nullable: true
+          description: Primary thumbnail image details for cards and listings.
+          readOnly: true
+        is_active:
+          type: boolean
+          description: Toggles whether this product is visible and purchasable in
+            the storefront.
+        is_featured:
+          type: boolean
+          description: Highlights this product on storefront homepages and banner
+            sections.
+        seo_title:
+          type: string
+          description: Custom HTML title tag for SEO.
+          maxLength: 255
+        seo_description:
+          type: string
+          description: Custom meta description for search engine listings.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - brand_name
+      - category
+      - category_name
+      - created_at
+      - id
+      - images
+      - name
+      - primary_image
+      - sku
+      - updated_at
+      - variants
+    ProductImage:
+      type: object
+      description: |-
+        Product gallery image serializer.
+        Validates file formats, sizes, and respects the primary-image constraint.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        product:
+          type: string
+          format: uuid
+          description: Product UUID to which this image belongs.
+        image:
+          type: string
+          format: uri
+          description: Product image file.
+        alt_text:
+          type: string
+          description: Accessible image description for screen readers and SEO.
+          maxLength: 255
+        is_primary:
+          type: boolean
+          description: Designates this image as the main product thumbnail. Only one
+            allowed per product.
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Order in which images appear in the gallery viewer (0 first).
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - image
+      - updated_at
+    ProductVariant:
+      type: object
+      description: |-
+        Serializer for purchasable ProductVariant combinations.
+        Validates variant attributes against category variant specifications,
+        enforces active options, and prevents duplicate combinations.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        product:
+          type: string
+          format: uuid
+          description: Product to which this variant belongs.
+        product_name:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          description: Unique Stock Keeping Unit for this specific variant combination.
+          maxLength: 100
+        attributes:
+          description: 'Key-value mapping of variant-specific attributes (e.g. {''color'':
+            ''black'', ''storage'': ''256gb''}).'
+        combination_key:
+          type: string
+          readOnly: true
+          default: ''
+          description: Deterministic canonical representation of variant attributes
+            to enforce combination uniqueness.
+        is_active:
+          type: boolean
+          description: Toggles visibility and purchasability of this specific variant.
+        display_order:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+          description: Sort order for listing variants on product detail pages.
+        images:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - combination_key
+      - created_at
+      - id
+      - images
+      - product_name
+      - sku
+      - updated_at
     Register:
       type: object
       description: Customer registration serializer with password complexity validation.
@@ -3177,12 +6062,21 @@ components:
         * `multi_vendor` - Multi-Vendor
     VerifyEmail:
       type: object
-      description: Token-based email verification serializer.
+      description: Email verification serializer supporting 6-digit OTP code or cryptographic
+        token.
       properties:
+        email:
+          type: string
+          format: email
+          description: Email address to verify (when using OTP code).
+        otp:
+          type: string
+          description: 6-digit verification code sent to Gmail.
+          maxLength: 6
+          minLength: 6
         token:
           type: string
-      required:
-      - token
+          description: Cryptographic token from verification link.
     VerifyPhoneOTP:
       type: object
       description: Serializer to verify a 6-digit phone OTP code.
