@@ -28,12 +28,26 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from authorization.services import has_permission
-from .models import Category, Brand, Product, ProductImage
+from .models import (
+    Category,
+    Brand,
+    Product,
+    ProductImage,
+    AttributeDefinition,
+    AttributeOption,
+    CategoryAttribute,
+    ProductVariant,
+)
 from .serializers import (
     CategorySerializer,
     BrandSerializer,
     ProductSerializer,
     ProductImageSerializer,
+    AttributeDefinitionSerializer,
+    AttributeOptionSerializer,
+    CategoryAttributeSerializer,
+    CategoryConfigurationSerializer,
+    ProductVariantSerializer,
 )
 
 # PAGINATION
@@ -253,6 +267,22 @@ class CategoryViewSet(viewsets.ModelViewSet):
             )
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        tags=["Catalog - Categories"],
+        summary="Retrieve dynamic category configuration",
+        description="Returns dynamic form configuration (attributes, data types, units, options) for product creation.",
+        responses={200: CategoryConfigurationSerializer},
+    )
+    @action(detail=True, methods=["get"], url_path="configuration")
+    def configuration(self, request, pk=None):
+        """
+        Dynamic Category Configuration API:
+        Returns complete form specifications for the frontend to render product creation forms.
+        """
+        category = self.get_object()
+        serializer = CategoryConfigurationSerializer(category, context={"request": request})
+        return Response(serializer.data)
 
 
 
@@ -574,7 +604,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         - Performance: select_related('category', 'brand') and prefetch_related('images').
         """
         can_view_all = self._can_view_all_products()
-        base_qs = Product.objects.select_related("category", "brand").prefetch_related("images")
+        base_qs = Product.objects.select_related("category", "brand").prefetch_related("images", "variants")
 
         if can_view_all:
             qs = base_qs
@@ -620,6 +650,26 @@ class ProductViewSet(viewsets.ModelViewSet):
         slug_param = self.request.query_params.get("slug")
         if slug_param:
             qs = qs.filter(slug=slug_param.strip().lower())
+
+        # Dynamic attribute filtering: ?attr__<attr_code>=<value>
+        for param, val in self.request.query_params.items():
+            if param.startswith("attr__"):
+                attr_name = param[len("attr__"):].strip().lower().replace("-", "_")
+                clean_val = val.strip()
+                if clean_val.lower() == "true":
+                    qs = qs.filter(**{f"attributes__{attr_name}": True})
+                elif clean_val.lower() == "false":
+                    qs = qs.filter(**{f"attributes__{attr_name}": False})
+                elif clean_val.isdigit():
+                    qs = qs.filter(
+                        Q(**{f"attributes__{attr_name}": int(clean_val)})
+                        | Q(**{f"attributes__{attr_name}": clean_val})
+                    )
+                else:
+                    qs = qs.filter(
+                        Q(**{f"attributes__{attr_name}": clean_val})
+                        | Q(**{f"attributes__{attr_name}": clean_val.lower()})
+                    )
 
         return qs
 
@@ -726,4 +776,291 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         serializer = ProductImageSerializer(image, context={"request": request})
         return Response(serializer.data)
+
+    @extend_schema(
+        tags=["Catalog - Products"],
+        summary="List or create variants for a product",
+        responses={200: ProductVariantSerializer(many=True), 201: ProductVariantSerializer},
+    )
+    @action(detail=True, methods=["get", "post"], url_path="variants")
+    def variants(self, request, pk=None):
+        """
+        Nested endpoint to list or create variants for this product.
+        GET: Public see active variants only; staff see all.
+        POST: Requires 'catalog.product.update'.
+        """
+        product = self.get_object()
+        if request.method == "POST":
+            serializer = ProductVariantSerializer(
+                data=request.data,
+                context={"request": request, "product": product},
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save(product=product)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+        variants_qs = product.variants.prefetch_related("images").all()
+        if not self._can_view_all_products():
+            variants_qs = variants_qs.filter(is_active=True)
+        serializer = ProductVariantSerializer(variants_qs, many=True, context={"request": request})
+        return Response(serializer.data)
+
+
+# ============================================================================
+# ATTRIBUTE PERMISSION
+# ============================================================================
+
+class HasAttributeManagePermission(permissions.BasePermission):
+    """
+    Grants attribute and category mapping privileges to:
+    1. Superusers.
+    2. Users with 'catalog.category.manage'.
+    SAFE_METHODS are open for catalog browsing.
+    """
+    message = "You do not have permission to manage catalog attributes (required: 'catalog.category.manage')."
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        user = request.user
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        return has_permission(user, "catalog.category.manage", request=request)
+
+
+# ============================================================================
+# ATTRIBUTE DEFINITION VIEWSET
+# ============================================================================
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Catalog - Attributes"],
+        summary="List attribute definitions",
+        description="Retrieves a paginated list of all platform attribute definitions and their options.",
+        parameters=[
+            OpenApiParameter(name="data_type", type=str, description="Filter by data_type.", required=False),
+            OpenApiParameter(name="is_active", type=bool, description="Filter by active status.", required=False),
+            OpenApiParameter(name="code", type=str, description="Filter by exact attribute code.", required=False),
+            OpenApiParameter(name="search", type=str, description="Search by name or code.", required=False),
+        ],
+    ),
+    retrieve=extend_schema(
+        tags=["Catalog - Attributes"],
+        summary="Retrieve attribute definition",
+    ),
+    create=extend_schema(
+        tags=["Catalog - Attributes"],
+        summary="Create attribute definition",
+    ),
+    update=extend_schema(
+        tags=["Catalog - Attributes"],
+        summary="Update attribute definition",
+    ),
+    destroy=extend_schema(
+        tags=["Catalog - Attributes"],
+        summary="Delete attribute definition",
+    ),
+)
+class AttributeDefinitionViewSet(viewsets.ModelViewSet):
+    """
+    API for managing master Attribute Definitions.
+    """
+    queryset = AttributeDefinition.objects.prefetch_related("options").all()
+    serializer_class = AttributeDefinitionSerializer
+    permission_classes = [HasAttributeManagePermission]
+    pagination_class = CatalogPagination
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["name", "code", "description"]
+    ordering_fields = ["name", "code", "data_type", "created_at"]
+    ordering = ["name"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        data_type = self.request.query_params.get("data_type")
+        if data_type:
+            qs = qs.filter(data_type=data_type.strip().lower())
+        code = self.request.query_params.get("code")
+        if code:
+            qs = qs.filter(code=code.strip().lower())
+        is_active = self.request.query_params.get("is_active")
+        if is_active is not None:
+            val = is_active.strip().lower()
+            if val in ("true", "1"):
+                qs = qs.filter(is_active=True)
+            elif val in ("false", "0"):
+                qs = qs.filter(is_active=False)
+        return qs
+
+
+# ============================================================================
+# ATTRIBUTE OPTION VIEWSET
+# ============================================================================
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Catalog - Attribute Options"],
+        summary="List attribute options",
+        parameters=[
+            OpenApiParameter(name="attribute", type=str, description="Filter by AttributeDefinition UUID.", required=False),
+            OpenApiParameter(name="is_active", type=bool, description="Filter by active status.", required=False),
+        ],
+    ),
+    retrieve=extend_schema(tags=["Catalog - Attribute Options"], summary="Retrieve option detail"),
+    create=extend_schema(tags=["Catalog - Attribute Options"], summary="Create option for attribute"),
+    update=extend_schema(tags=["Catalog - Attribute Options"], summary="Update option"),
+    destroy=extend_schema(tags=["Catalog - Attribute Options"], summary="Delete option"),
+)
+class AttributeOptionViewSet(viewsets.ModelViewSet):
+    """
+    API for managing options for Select/MultiSelect attributes.
+    """
+    queryset = AttributeOption.objects.select_related("attribute").all()
+    serializer_class = AttributeOptionSerializer
+    permission_classes = [HasAttributeManagePermission]
+    pagination_class = CatalogPagination
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["display_order", "label", "created_at"]
+    ordering = ["display_order", "label"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        attr_id = self.request.query_params.get("attribute")
+        if attr_id:
+            qs = qs.filter(attribute_id=attr_id)
+        is_active = self.request.query_params.get("is_active")
+        if is_active is not None:
+            val = is_active.strip().lower()
+            if val in ("true", "1"):
+                qs = qs.filter(is_active=True)
+            elif val in ("false", "0"):
+                qs = qs.filter(is_active=False)
+        return qs
+
+
+# ============================================================================
+# CATEGORY ATTRIBUTE VIEWSET
+# ============================================================================
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Catalog - Category Attributes"],
+        summary="List category attribute mappings",
+        parameters=[
+            OpenApiParameter(name="category", type=str, description="Filter by Category UUID.", required=False),
+            OpenApiParameter(name="attribute", type=str, description="Filter by Attribute UUID.", required=False),
+            OpenApiParameter(name="is_filterable", type=bool, description="Filter by filterable status.", required=False),
+            OpenApiParameter(name="is_variant_attribute", type=bool, description="Filter by variant status.", required=False),
+        ],
+    ),
+    retrieve=extend_schema(tags=["Catalog - Category Attributes"], summary="Retrieve mapping detail"),
+    create=extend_schema(tags=["Catalog - Category Attributes"], summary="Map attribute to category"),
+    update=extend_schema(tags=["Catalog - Category Attributes"], summary="Update mapping configuration"),
+    destroy=extend_schema(tags=["Catalog - Category Attributes"], summary="Remove attribute from category"),
+)
+class CategoryAttributeViewSet(viewsets.ModelViewSet):
+    """
+    API for managing Category-Attribute mappings.
+    """
+    queryset = CategoryAttribute.objects.select_related("category", "attribute").prefetch_related("attribute__options").all()
+    serializer_class = CategoryAttributeSerializer
+    permission_classes = [HasAttributeManagePermission]
+    pagination_class = CatalogPagination
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["display_order", "created_at"]
+    ordering = ["display_order", "created_at"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        cat_id = self.request.query_params.get("category")
+        if cat_id:
+            qs = qs.filter(category_id=cat_id)
+        attr_id = self.request.query_params.get("attribute")
+        if attr_id:
+            qs = qs.filter(attribute_id=attr_id)
+        is_filterable = self.request.query_params.get("is_filterable")
+        if is_filterable is not None:
+            val = is_filterable.strip().lower()
+            if val in ("true", "1"):
+                qs = qs.filter(is_filterable=True)
+            elif val in ("false", "0"):
+                qs = qs.filter(is_filterable=False)
+        is_variant = self.request.query_params.get("is_variant_attribute")
+        if is_variant is not None:
+            val = is_variant.strip().lower()
+            if val in ("true", "1"):
+                qs = qs.filter(is_variant_attribute=True)
+            elif val in ("false", "0"):
+                qs = qs.filter(is_variant_attribute=False)
+        return qs
+
+
+# ============================================================================
+# PRODUCT VARIANT VIEWSET
+# ============================================================================
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Catalog - Product Variants"],
+        summary="List product variants",
+        parameters=[
+            OpenApiParameter(name="product", type=str, description="Filter by Product UUID.", required=False),
+            OpenApiParameter(name="sku", type=str, description="Filter by exact variant SKU.", required=False),
+            OpenApiParameter(name="is_active", type=bool, description="Filter by active status (staff only).", required=False),
+        ],
+    ),
+    retrieve=extend_schema(tags=["Catalog - Product Variants"], summary="Retrieve variant detail"),
+    create=extend_schema(tags=["Catalog - Product Variants"], summary="Create product variant"),
+    update=extend_schema(tags=["Catalog - Product Variants"], summary="Update product variant"),
+    destroy=extend_schema(tags=["Catalog - Product Variants"], summary="Delete product variant"),
+)
+class ProductVariantViewSet(viewsets.ModelViewSet):
+    """
+    API for managing purchasable Product Variants.
+    """
+    serializer_class = ProductVariantSerializer
+    permission_classes = [HasProductPermission]
+    pagination_class = CatalogPagination
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["display_order", "sku", "created_at"]
+    ordering = ["display_order", "-created_at"]
+
+    def _can_view_all(self) -> bool:
+        user = self.request.user
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+        return has_permission(user, "catalog.product.view", request=self.request)
+
+    def get_queryset(self):
+        base_qs = ProductVariant.objects.select_related("product", "product__category").prefetch_related("images")
+        if self._can_view_all():
+            qs = base_qs
+            is_active_param = self.request.query_params.get("is_active")
+            if is_active_param is not None:
+                val = is_active_param.strip().lower()
+                if val in ("true", "1"):
+                    qs = qs.filter(is_active=True)
+                elif val in ("false", "0"):
+                    qs = qs.filter(is_active=False)
+        else:
+            valid_cat_ids = _get_public_valid_category_ids()
+            qs = base_qs.filter(
+                is_active=True,
+                product__is_active=True,
+                product__category_id__in=valid_cat_ids,
+            )
+
+        prod_id = self.request.query_params.get("product")
+        if prod_id:
+            qs = qs.filter(product_id=prod_id)
+
+        sku = self.request.query_params.get("sku")
+        if sku:
+            qs = qs.filter(sku__iexact=sku.strip())
+
+        return qs
+
 
