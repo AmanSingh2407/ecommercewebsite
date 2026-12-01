@@ -9,9 +9,18 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
-
 from authorization.models import Permission, Role, RolePermission, UserRoleAssignment
-from catalog.models import Category, Brand, Product, ProductImage
+from catalog.models import (
+    Category,
+    Brand,
+    Product,
+    ProductImage,
+    AttributeDefinition,
+    AttributeOption,
+    CategoryAttribute,
+    ProductVariant,
+)
+from catalog.services import DynamicAttributeValidationService
 
 User = get_user_model()
 
@@ -1114,4 +1123,647 @@ class ProductImageAPITestCase(APITestCase):
 
         res_delete = self.client.delete(url)
         self.assertEqual(res_delete.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class DynamicCatalogAndVariantAPITestCase(APITestCase):
+    """
+    Comprehensive test suite for Phase 2-9: Dynamic Attributes, Categories,
+    Validation Service, Product Variants, Configuration API, and Dynamic Filtering.
+    """
+
+    def setUp(self):
+        # 1. Setup Users
+        self.superuser = User.objects.create_superuser(
+            email="superadmin@mindmanthan.com",
+            password="SuperPassword123!",
+        )
+        self.staff_user = User.objects.create_user(
+            email="catalog_staff@mindmanthan.com",
+            password="StaffPassword123!",
+            is_active=True,
+            is_staff=True,
+        )
+        self.customer = User.objects.create_user(
+            email="shopper@mindmanthan.com",
+            password="CustomerPassword123!",
+            is_active=True,
+        )
+
+        # Permissions
+        cat_perm, _ = Permission.objects.get_or_create(code="catalog.category.manage", defaults={"name": "Manage Cat"})
+        prod_create_perm, _ = Permission.objects.get_or_create(code="catalog.product.create", defaults={"name": "Create Prod"})
+        prod_update_perm, _ = Permission.objects.get_or_create(code="catalog.product.update", defaults={"name": "Update Prod"})
+        prod_view_perm, _ = Permission.objects.get_or_create(code="catalog.product.view", defaults={"name": "View Prod"})
+
+        role, _ = Role.objects.get_or_create(code="full_catalog_manager", defaults={"name": "Full Manager"})
+        for p in [cat_perm, prod_create_perm, prod_update_perm, prod_view_perm]:
+            RolePermission.objects.get_or_create(role=role, permission=p)
+
+        UserRoleAssignment.objects.get_or_create(user=self.staff_user, role=role, is_active=True)
+
+        # 2. Setup Category & Brand
+        self.category = Category.objects.create(name="Smartphones", slug="smartphones", is_active=True)
+        self.brand = Brand.objects.create(name="TechCorp", slug="techcorp", is_active=True)
+
+        # 3. Setup Attribute Definitions
+        self.attr_color = AttributeDefinition.objects.create(
+            name="Color",
+            code="color",
+            data_type=AttributeDefinition.DataType.SELECT,
+        )
+        self.opt_black = AttributeOption.objects.create(
+            attribute=self.attr_color,
+            label="Black",
+            value="black",
+            display_order=1,
+            is_active=True,
+        )
+        self.opt_silver = AttributeOption.objects.create(
+            attribute=self.attr_color,
+            label="Silver",
+            value="silver",
+            display_order=2,
+            is_active=True,
+        )
+        self.opt_inactive = AttributeOption.objects.create(
+            attribute=self.attr_color,
+            label="Discontinued Red",
+            value="red",
+            display_order=3,
+            is_active=False,
+        )
+
+        self.attr_ram = AttributeDefinition.objects.create(
+            name="RAM",
+            code="ram",
+            data_type=AttributeDefinition.DataType.SELECT,
+            unit="GB",
+        )
+        self.opt_ram_8 = AttributeOption.objects.create(
+            attribute=self.attr_ram,
+            label="8GB",
+            value="8gb",
+            display_order=1,
+        )
+        self.opt_ram_16 = AttributeOption.objects.create(
+            attribute=self.attr_ram,
+            label="16GB",
+            value="16gb",
+            display_order=2,
+        )
+
+        self.attr_warranty = AttributeDefinition.objects.create(
+            name="Warranty Years",
+            code="warranty_years",
+            data_type=AttributeDefinition.DataType.INTEGER,
+            unit="Years",
+        )
+
+        self.attr_is_5g = AttributeDefinition.objects.create(
+            name="Supports 5G",
+            code="is_5g",
+            data_type=AttributeDefinition.DataType.BOOLEAN,
+        )
+
+        # 4. Map Category Attributes
+        # color: variant attribute, required
+        self.ca_color = CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_color,
+            is_required=True,
+            is_filterable=True,
+            is_variant_attribute=True,
+            display_order=1,
+        )
+        # ram: variant attribute, optional
+        self.ca_ram = CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_ram,
+            is_required=False,
+            is_filterable=True,
+            is_variant_attribute=True,
+            display_order=2,
+        )
+        # warranty_years: specification, optional
+        self.ca_warranty = CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_warranty,
+            is_required=False,
+            is_filterable=True,
+            is_variant_attribute=False,
+            display_order=3,
+        )
+        # is_5g: specification, required
+        self.ca_5g = CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_is_5g,
+            is_required=True,
+            is_filterable=True,
+            is_variant_attribute=False,
+            display_order=4,
+        )
+
+    # ------------------------------------------------------------------------
+    # 1. ATTRIBUTE DEFINITION & OPTIONS CRUD
+    # ------------------------------------------------------------------------
+
+    def test_attribute_definition_crud(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("attribute-list")
+
+        # Create
+        res = self.client.post(
+            url,
+            {
+                "name": "Screen Size",
+                "code": "screen_size",
+                "data_type": "decimal",
+                "unit": "inches",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        attr_id = res.data["id"]
+
+        # Duplicate code rejected
+        res_dup = self.client.post(
+            url,
+            {"name": "Screen Again", "code": "screen_size", "data_type": "decimal"},
+            format="json",
+        )
+        self.assertEqual(res_dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Retrieve
+        detail_url = reverse("attribute-detail", kwargs={"pk": attr_id})
+        res_detail = self.client.get(detail_url)
+        self.assertEqual(res_detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_detail.data["code"], "screen_size")
+
+    def test_attribute_option_unique_per_attribute(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("attribute-option-list")
+
+        # Duplicate value for same attribute rejected
+        res = self.client.post(
+            url,
+            {"attribute": self.attr_color.id, "label": "Another Black", "value": "black"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    # ------------------------------------------------------------------------
+    # 2. DYNAMIC CATEGORY CONFIGURATION API
+    # ------------------------------------------------------------------------
+
+    def test_category_configuration_api(self):
+        """Dynamic configuration API returns complete schema for frontend form generation."""
+        url = reverse("category-configuration", kwargs={"pk": self.category.id})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        data = response.data
+        self.assertEqual(data["category_slug"], "smartphones")
+        attr_codes = [a["code"] for a in data["attributes"]]
+        self.assertIn("color", attr_codes)
+        self.assertIn("ram", attr_codes)
+        self.assertIn("warranty_years", attr_codes)
+        self.assertIn("is_5g", attr_codes)
+
+        # Color options should contain only active options (black, silver), not inactive (red)
+        color_spec = next(a for a in data["attributes"] if a["code"] == "color")
+        self.assertTrue(color_spec["is_variant_attribute"])
+        self.assertTrue(color_spec["is_required"])
+        option_values = [opt["value"] for opt in color_spec["options"]]
+        self.assertIn("black", option_values)
+        self.assertIn("silver", option_values)
+        self.assertNotIn("red", option_values, "Inactive option must not appear in dynamic form options")
+
+    # ------------------------------------------------------------------------
+    # 3. DYNAMIC ATTRIBUTE VALIDATION (PRODUCT LEVEL)
+    # ------------------------------------------------------------------------
+
+    def test_product_creation_dynamic_validation_success(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("product-list")
+
+        # Valid payload with required attributes (color, is_5g) and optional (warranty_years=0)
+        payload = {
+            "name": "Pro Phone X",
+            "sku": "PHONE-PRO-X",
+            "category": str(self.category.id),
+            "brand": str(self.brand.id),
+            "attributes": {
+                "color": "black",
+                "is_5g": True,
+                "warranty_years": 0,  # Valid zero value must be preserved
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["attributes"]["warranty_years"], 0)
+        self.assertIs(res.data["attributes"]["is_5g"], True)
+
+    def test_product_creation_missing_required_attribute_fails(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("product-list")
+
+        # Missing 'is_5g' which is required
+        payload = {
+            "name": "Phone Missing 5G",
+            "sku": "PHONE-NO-5G",
+            "category": str(self.category.id),
+            "attributes": {
+                "color": "black",
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("attributes", res.data)
+
+    def test_product_creation_inactive_option_rejected(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("product-list")
+
+        payload = {
+            "name": "Phone With Inactive Color",
+            "sku": "PHONE-INACTIVE-CLR",
+            "category": str(self.category.id),
+            "attributes": {
+                "color": "red",  # red is inactive!
+                "is_5g": False,
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_product_creation_unknown_attribute_rejected(self):
+        self.client.force_authenticate(user=self.staff_user)
+        url = reverse("product-list")
+
+        payload = {
+            "name": "Phone With Unknown Attr",
+            "sku": "PHONE-UNKNOWN",
+            "category": str(self.category.id),
+            "attributes": {
+                "color": "black",
+                "is_5g": True,
+                "fabric_type": "Cotton",  # Not mapped to Smartphones!
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_patch_attribute_omission_preserves_existing(self):
+        self.client.force_authenticate(user=self.staff_user)
+        product = Product.objects.create(
+            name="Base Phone",
+            sku="BASE-PHONE",
+            category=self.category,
+            attributes={"color": "black", "is_5g": True, "warranty_years": 2},
+        )
+
+        url = reverse("product-detail", kwargs={"pk": product.id})
+        # PATCH name only -> attributes must remain intact
+        res = self.client.patch(url, {"name": "Updated Base Phone"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data["attributes"]["warranty_years"], 2)
+
+    # ------------------------------------------------------------------------
+    # 4. PRODUCT VARIANT MANAGEMENT
+    # ------------------------------------------------------------------------
+
+    def test_product_variant_creation_success(self):
+        self.client.force_authenticate(user=self.staff_user)
+        product = Product.objects.create(
+            name="Galaxy One",
+            sku="GALAXY-ONE",
+            category=self.category,
+            attributes={"color": "black", "is_5g": True},
+        )
+
+        url = reverse("variant-list")
+        payload = {
+            "product": str(product.id),
+            "sku": "GALAXY-ONE-BLK-8GB",
+            "attributes": {
+                "color": "black",
+                "ram": "8gb",
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["sku"], "GALAXY-ONE-BLK-8GB")
+        self.assertEqual(res.data["combination_key"], "color:black|ram:8gb")
+
+    def test_duplicate_variant_combination_rejected(self):
+        self.client.force_authenticate(user=self.staff_user)
+        product = Product.objects.create(
+            name="Galaxy Two",
+            sku="GALAXY-TWO",
+            category=self.category,
+            attributes={"color": "black", "is_5g": True},
+        )
+        ProductVariant.objects.create(
+            product=product,
+            sku="GALAXY-TWO-BLK-8",
+            attributes={"color": "black", "ram": "8gb"},
+        )
+
+        url = reverse("variant-list")
+        payload = {
+            "product": str(product.id),
+            "sku": "GALAXY-TWO-BLK-8-DUP",
+            "attributes": {
+                "color": "black",
+                "ram": "8gb",
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_non_variant_attribute_in_variant_rejected(self):
+        """Attributes not flagged as is_variant_attribute cannot be used for variants."""
+        self.client.force_authenticate(user=self.staff_user)
+        product = Product.objects.create(
+            name="Galaxy Three",
+            sku="GALAXY-THREE",
+            category=self.category,
+            attributes={"color": "black", "is_5g": True},
+        )
+
+        url = reverse("variant-list")
+        payload = {
+            "product": str(product.id),
+            "sku": "GALAXY-THREE-VAR",
+            "attributes": {
+                "color": "black",
+                "warranty_years": 2,  # Not a variant attribute!
+            },
+        }
+        res = self.client.post(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    # ------------------------------------------------------------------------
+    # 5. DYNAMIC ATTRIBUTE FILTERING
+    # ------------------------------------------------------------------------
+
+    def test_dynamic_attribute_filtering(self):
+        Product.objects.create(
+            name="5G Phone",
+            sku="P-5G",
+            category=self.category,
+            is_active=True,
+            attributes={"color": "silver", "is_5g": True},
+        )
+        Product.objects.create(
+            name="4G Phone",
+            sku="P-4G",
+            category=self.category,
+            is_active=True,
+            attributes={"color": "black", "is_5g": False},
+        )
+
+        # Filter by color=silver
+        res_silver = self.client.get(reverse("product-list"), {"attr__color": "silver"})
+        self.assertEqual(res_silver.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_silver.data["count"], 1)
+        self.assertEqual(res_silver.data["results"][0]["sku"], "P-5G")
+
+        # Filter by is_5g=false
+        res_4g = self.client.get(reverse("product-list"), {"attr__is_5g": "false"})
+        self.assertEqual(res_4g.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_4g.data["count"], 1)
+        self.assertEqual(res_4g.data["results"][0]["sku"], "P-4G")
+
+
+class BrandOptionalWebsiteAndProductCreationFlowTestCase(APITestCase):
+    """
+    Tests verifying optional Brand.website behavior and universal product creation
+    without requiring external brand website links across categories, attributes, and variants.
+    """
+
+    def setUp(self):
+        self.staff_user = User.objects.create_user(
+            email="catalog_flow_staff@mindmanthan.com",
+            password="StaffPassword123!",
+            is_active=True,
+            is_staff=True,
+        )
+        cat_perm, _ = Permission.objects.get_or_create(
+            code="catalog.category.manage", defaults={"name": "Manage Categories & Brands"}
+        )
+        prod_create_perm, _ = Permission.objects.get_or_create(
+            code="catalog.product.create", defaults={"name": "Create Products"}
+        )
+        prod_update_perm, _ = Permission.objects.get_or_create(
+            code="catalog.product.update", defaults={"name": "Update Products"}
+        )
+        prod_view_perm, _ = Permission.objects.get_or_create(
+            code="catalog.product.view", defaults={"name": "View Products"}
+        )
+
+        role, _ = Role.objects.get_or_create(code="universal_catalog_admin", defaults={"name": "Universal Admin"})
+        for p in [cat_perm, prod_create_perm, prod_update_perm, prod_view_perm]:
+            RolePermission.objects.get_or_create(role=role, permission=p)
+        UserRoleAssignment.objects.get_or_create(user=self.staff_user, role=role, is_active=True)
+
+        self.brand_url = reverse("brand-list")
+        self.product_url = reverse("product-list")
+        self.variant_url = reverse("variant-list")
+
+        # Hierarchical Category: Electronics -> Mobiles & Smartphones
+        self.electronics = Category.objects.create(name="Electronics", slug="electronics-root", is_active=True)
+        self.mobiles = Category.objects.create(
+            name="Mobiles & Smartphones",
+            slug="mobiles-smartphones",
+            parent=self.electronics,
+            is_active=True,
+        )
+        # Fashion category
+        self.fashion = Category.objects.create(name="Fashion", slug="fashion-root", is_active=True)
+
+    # 1. Brand creation & update without website
+    def test_brand_creation_and_update_without_website(self):
+        self.client.force_authenticate(user=self.staff_user)
+
+        # Omitted website
+        res_omitted = self.client.post(self.brand_url, {"name": "Apple"}, format="json")
+        self.assertEqual(res_omitted.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_omitted.data["website"], "")
+        brand_id = res_omitted.data["id"]
+
+        # Blank string website
+        res_blank = self.client.post(self.brand_url, {"name": "Samsung", "website": ""}, format="json")
+        self.assertEqual(res_blank.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_blank.data["website"], "")
+
+        # Null website & null description
+        res_null = self.client.post(
+            self.brand_url,
+            {"name": "Nike", "website": None, "description": None},
+            format="json",
+        )
+        self.assertEqual(res_null.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_null.data["website"], "")
+        self.assertEqual(res_null.data["description"], "")
+
+        # Whitespace-only website
+        res_ws = self.client.post(
+            self.brand_url,
+            {"name": "Adidas", "website": "   "},
+            format="json",
+        )
+        self.assertEqual(res_ws.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_ws.data["website"], "")
+
+        # Partial update without website preserves/allows update
+        detail_url = reverse("brand-detail", kwargs={"pk": brand_id})
+        res_patch = self.client.patch(detail_url, {"description": "Consumer electronics"}, format="json")
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_patch.data["description"], "Consumer electronics")
+        self.assertEqual(res_patch.data["website"], "")
+
+    # 2. Brand creation with valid website
+    def test_brand_creation_with_valid_website(self):
+        self.client.force_authenticate(user=self.staff_user)
+        res = self.client.post(
+            self.brand_url,
+            {"name": "Sony", "website": "https://www.sony.com"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["website"], "https://www.sony.com")
+
+        # Omitting website on PATCH preserves existing website
+        detail_url = reverse("brand-detail", kwargs={"pk": res.data["id"]})
+        res_patch = self.client.patch(detail_url, {"description": "Electronics"}, format="json")
+        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_patch.data["website"], "https://www.sony.com")
+
+    # 3. Brand creation with invalid website rejected
+    def test_brand_creation_with_invalid_website_rejected(self):
+        self.client.force_authenticate(user=self.staff_user)
+        res = self.client.post(
+            self.brand_url,
+            {"name": "BadURLBrand", "website": "not-a-valid-url"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("website", res.data)
+
+    # 4. Product creation with selected brand and no website
+    def test_product_creation_with_brand_without_website(self):
+        self.client.force_authenticate(user=self.staff_user)
+        apple = Brand.objects.create(name="Apple", slug="apple-no-site", website="", is_active=True)
+
+        payload = {
+            "name": "iPhone 17 Pro",
+            "category": str(self.mobiles.id),
+            "brand": str(apple.id),
+            "sku": "APP-IP17P-001",
+            "short_description": "Flagship smartphone",
+            "is_active": True,
+        }
+        res = self.client.post(self.product_url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["name"], "iPhone 17 Pro")
+        self.assertEqual(str(res.data["brand"]), str(apple.id))
+        self.assertEqual(res.data["brand_name"], "Apple")
+        self.assertEqual(res.data["category_name"], "Mobiles & Smartphones")
+        self.assertEqual(res.data["sku"], "APP-IP17P-001")
+
+    # 5. Product creation without a brand (omitted, null, and empty string)
+    def test_product_creation_without_brand(self):
+        self.client.force_authenticate(user=self.staff_user)
+
+        # Omitted brand
+        res1 = self.client.post(
+            self.product_url,
+            {"name": "Fresh Apples 1kg", "category": str(self.fashion.id), "sku": "UNBRAND-001"},
+            format="json",
+        )
+        self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(res1.data["brand"])
+
+        # Null brand
+        res2 = self.client.post(
+            self.product_url,
+            {"name": "Organic Honey", "category": str(self.fashion.id), "sku": "UNBRAND-002", "brand": None},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(res2.data["brand"])
+
+        # Empty string brand
+        res3 = self.client.post(
+            self.product_url,
+            {"name": "Handcrafted Vase", "category": str(self.fashion.id), "sku": "UNBRAND-003", "brand": ""},
+            format="json",
+        )
+        self.assertEqual(res3.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(res3.data["brand"])
+
+    # 6 & 7. Product creation with dynamic category attributes & variants
+    def test_product_creation_with_dynamic_attributes_and_variants(self):
+        self.client.force_authenticate(user=self.staff_user)
+        apple = Brand.objects.create(name="Apple", slug="apple-dyn", website="", is_active=True)
+
+        # Configure dynamic attributes for Mobiles & Smartphones
+        attr_storage = AttributeDefinition.objects.create(
+            name="Storage", code="storage", data_type=AttributeDefinition.DataType.SELECT
+        )
+        AttributeOption.objects.create(attribute=attr_storage, label="256GB", value="256gb", display_order=1)
+        AttributeOption.objects.create(attribute=attr_storage, label="512GB", value="512gb", display_order=2)
+
+        attr_color = AttributeDefinition.objects.create(
+            name="Color", code="color_dyn", data_type=AttributeDefinition.DataType.SELECT
+        )
+        AttributeOption.objects.create(attribute=attr_color, label="Natural Titanium", value="natural_titanium", display_order=1)
+
+        CategoryAttribute.objects.create(
+            category=self.mobiles,
+            attribute=attr_storage,
+            is_required=True,
+            is_variant_attribute=True,
+            display_order=1,
+        )
+        CategoryAttribute.objects.create(
+            category=self.mobiles,
+            attribute=attr_color,
+            is_required=True,
+            is_variant_attribute=True,
+            display_order=2,
+        )
+
+        # Create product selecting brand without website + dynamic attributes
+        prod_payload = {
+            "name": "iPhone 17 Pro Max",
+            "category": str(self.mobiles.id),
+            "brand": str(apple.id),
+            "sku": "APP-IP17PM-001",
+            "attributes": {"storage": "256gb", "color_dyn": "natural_titanium"},
+        }
+        res_prod = self.client.post(self.product_url, prod_payload, format="json")
+        self.assertEqual(res_prod.status_code, status.HTTP_201_CREATED)
+        product_id = res_prod.data["id"]
+
+        # Create applicable variants
+        var_payload_1 = {
+            "product": product_id,
+            "sku": "APP-IP17PM-256-TIT",
+            "attributes": {"storage": "256gb", "color_dyn": "natural_titanium"},
+        }
+        var_payload_2 = {
+            "product": product_id,
+            "sku": "APP-IP17PM-512-TIT",
+            "attributes": {"storage": "512gb", "color_dyn": "natural_titanium"},
+        }
+        res_v1 = self.client.post(self.variant_url, var_payload_1, format="json")
+        res_v2 = self.client.post(self.variant_url, var_payload_2, format="json")
+        self.assertEqual(res_v1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_v2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_v1.data["combination_key"], "color_dyn:natural_titanium|storage:256gb")
+        self.assertEqual(res_v2.data["combination_key"], "color_dyn:natural_titanium|storage:512gb")
+
+
 
