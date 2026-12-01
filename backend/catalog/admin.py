@@ -17,9 +17,51 @@ Architectural Rules:
 
 from django.contrib import admin
 
-from .models import Brand, Category, Product, ProductImage
+from .models import (
+    Brand,
+    Category,
+    Product,
+    ProductImage,
+    AttributeDefinition,
+    AttributeOption,
+    CategoryAttribute,
+    ProductVariant,
+)
 
-# INLINE ADMIN: PRODUCT IMAGES
+# ============================================================================
+# INLINES
+# ============================================================================
+
+class AttributeOptionInline(admin.TabularInline):
+    model = AttributeOption
+    extra = 2
+    fields = ["label", "value", "display_order", "is_active"]
+    ordering = ["display_order", "label"]
+
+
+class CategoryAttributeInline(admin.TabularInline):
+    model = CategoryAttribute
+    extra = 1
+    fields = [
+        "attribute",
+        "is_required",
+        "is_filterable",
+        "is_searchable",
+        "is_variant_attribute",
+        "display_order",
+    ]
+    autocomplete_fields = ["attribute"]
+    ordering = ["display_order"]
+
+
+class ProductVariantInline(admin.TabularInline):
+    model = ProductVariant
+    extra = 0
+    fields = ["sku", "attributes", "combination_key", "is_active", "display_order"]
+    readonly_fields = ["combination_key"]
+    ordering = ["display_order", "sku"]
+
+
 class ProductImageInline(admin.TabularInline):
     """
     Allows managing product gallery images directly within the Product admin form.
@@ -47,6 +89,7 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ["parent"]
     readonly_fields = ["id", "created_at", "updated_at"]
+    inlines = [CategoryAttributeInline]
 
     fieldsets = [
         (
@@ -126,7 +169,7 @@ class ProductAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ["category", "brand"]
     readonly_fields = ["id", "created_at", "updated_at"]
-    inlines = [ProductImageInline]
+    inlines = [ProductImageInline, ProductVariantInline]
 
     fieldsets = [
         (
@@ -207,3 +250,68 @@ class ProductImageAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product")
+
+
+# ============================================================================
+# 5. ATTRIBUTE DEFINITION ADMIN
+# ============================================================================
+
+@admin.register(AttributeDefinition)
+class AttributeDefinitionAdmin(admin.ModelAdmin):
+    list_display = ["name", "code", "data_type", "unit", "is_active"]
+    search_fields = ["name", "code", "description"]
+    list_filter = ["is_active", "data_type"]
+    list_editable = ["is_active"]
+    readonly_fields = ["id", "created_at", "updated_at"]
+    inlines = [AttributeOptionInline]
+    prepopulated_fields = {"code": ("name",)}
+
+
+# ============================================================================
+# 6. ATTRIBUTE OPTION ADMIN
+# ============================================================================
+
+@admin.register(AttributeOption)
+class AttributeOptionAdmin(admin.ModelAdmin):
+    list_display = ["label", "value", "attribute", "display_order", "is_active"]
+    search_fields = ["label", "value", "attribute__name", "attribute__code"]
+    list_filter = ["is_active", "attribute"]
+    list_editable = ["display_order", "is_active"]
+    autocomplete_fields = ["attribute"]
+    readonly_fields = ["id", "created_at", "updated_at"]
+
+
+# ============================================================================
+# 7. CATEGORY ATTRIBUTE ADMIN
+# ============================================================================
+
+@admin.register(CategoryAttribute)
+class CategoryAttributeAdmin(admin.ModelAdmin):
+    list_display = [
+        "category",
+        "attribute",
+        "is_required",
+        "is_filterable",
+        "is_searchable",
+        "is_variant_attribute",
+        "display_order",
+    ]
+    search_fields = ["category__name", "attribute__name", "attribute__code"]
+    list_filter = ["is_required", "is_filterable", "is_variant_attribute", "category"]
+    list_editable = ["is_required", "is_filterable", "is_variant_attribute", "display_order"]
+    autocomplete_fields = ["category", "attribute"]
+    readonly_fields = ["id", "created_at", "updated_at"]
+
+
+# ============================================================================
+# 8. PRODUCT VARIANT ADMIN
+# ============================================================================
+
+@admin.register(ProductVariant)
+class ProductVariantAdmin(admin.ModelAdmin):
+    list_display = ["sku", "product", "combination_key", "is_active", "display_order"]
+    search_fields = ["sku", "product__name", "product__sku", "combination_key"]
+    list_filter = ["is_active", "product__category"]
+    list_editable = ["is_active", "display_order"]
+    autocomplete_fields = ["product"]
+    readonly_fields = ["id", "combination_key", "created_at", "updated_at"]
