@@ -105,13 +105,6 @@ class CategoryAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "SEO Metadata",
-            {
-                "classes": ["collapse"],
-                "fields": ["seo_title", "seo_description"],
-            },
-        ),
-        (
             "System Information",
             {
                 "classes": ["collapse"],
@@ -130,7 +123,7 @@ class BrandAdmin(admin.ModelAdmin):
     Administration interface for Brand / Manufacturer profiles.
     """
 
-    list_display = ["name", "slug", "website", "is_active"]
+    list_display = ["name", "slug", "is_active"]
     search_fields = ["name", "slug"]
     list_filter = ["is_active"]
     list_editable = ["is_active"]
@@ -141,7 +134,7 @@ class BrandAdmin(admin.ModelAdmin):
         (
             "Brand Information",
             {
-                "fields": ["name", "slug", "description", "logo", "website", "is_active"],
+                "fields": ["name", "slug", "description", "logo", "is_active"],
             },
         ),
         (
@@ -194,13 +187,6 @@ class ProductAdmin(admin.ModelAdmin):
             "Visibility & Merchandising",
             {
                 "fields": ["is_active", "is_featured"],
-            },
-        ),
-        (
-            "Search Engine Optimization (SEO)",
-            {
-                "classes": ["collapse"],
-                "fields": ["seo_title", "seo_description"],
             },
         ),
         (
