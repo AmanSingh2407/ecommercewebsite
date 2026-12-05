@@ -322,21 +322,18 @@ class BrandAPITestCase(APITestCase):
             name="Apple",
             slug="apple",
             description="Innovative electronics",
-            website="https://www.apple.com",
             is_active=True,
         )
         self.brand_active2 = Brand.objects.create(
             name="Nike",
             slug="nike",
             description="Athletic footwear and apparel",
-            website="https://www.nike.com",
             is_active=True,
         )
         self.brand_inactive = Brand.objects.create(
             name="Defunct Brand",
             slug="defunct-brand",
             description="No longer operating",
-            website="",
             is_active=False,
         )
 
@@ -374,7 +371,7 @@ class BrandAPITestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["name"], "Apple")
         self.assertEqual(response.data["slug"], "apple")
-        self.assertEqual(response.data["website"], "https://www.apple.com")
+        self.assertNotIn("website", response.data)
 
     def test_public_brand_detail_inactive_returns_404(self):
         """Public clients receive 404 for inactive brands."""
@@ -415,7 +412,6 @@ class BrandAPITestCase(APITestCase):
         payload = {
             "name": "Samsung",
             "description": "Global electronics brand",
-            "website": "https://www.samsung.com",
             "is_active": True,
         }
         response = self.client.post(self.list_url, payload)
@@ -439,7 +435,6 @@ class BrandAPITestCase(APITestCase):
             "name": "Nike Inc.",
             "slug": "nike-inc",
             "description": "Just Do It",
-            "website": "https://www.nike.com/us",
             "is_active": True,
         }
         put_res = self.client.put(url, put_payload)
@@ -450,7 +445,7 @@ class BrandAPITestCase(APITestCase):
     def test_superuser_full_access(self):
         """Superuser has unhindered access to brand management."""
         self.client.force_authenticate(user=self.superuser)
-        payload = {"name": "Sony", "website": "https://www.sony.com"}
+        payload = {"name": "Sony"}
         response = self.client.post(self.list_url, payload)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["name"], "Sony")
@@ -1536,10 +1531,10 @@ class DynamicCatalogAndVariantAPITestCase(APITestCase):
         self.assertEqual(res_4g.data["results"][0]["sku"], "P-4G")
 
 
-class BrandOptionalWebsiteAndProductCreationFlowTestCase(APITestCase):
+class BrandOptionalFieldsAndProductCreationFlowTestCase(APITestCase):
     """
-    Tests verifying optional Brand.website behavior and universal product creation
-    without requiring external brand website links across categories, attributes, and variants.
+    Tests verifying minimal Brand creation, removed SEO/website fields absence,
+    and universal product creation across categories, attributes, and variants.
     """
 
     def setUp(self):
@@ -1568,6 +1563,7 @@ class BrandOptionalWebsiteAndProductCreationFlowTestCase(APITestCase):
         UserRoleAssignment.objects.get_or_create(user=self.staff_user, role=role, is_active=True)
 
         self.brand_url = reverse("brand-list")
+        self.category_url = reverse("category-list")
         self.product_url = reverse("product-list")
         self.variant_url = reverse("variant-list")
 
@@ -1582,79 +1578,61 @@ class BrandOptionalWebsiteAndProductCreationFlowTestCase(APITestCase):
         # Fashion category
         self.fashion = Category.objects.create(name="Fashion", slug="fashion-root", is_active=True)
 
-    # 1. Brand creation & update without website
-    def test_brand_creation_and_update_without_website(self):
+    # 1. Minimal brand creation & update without removed website field
+    def test_brand_creation_and_update_with_optional_fields(self):
         self.client.force_authenticate(user=self.staff_user)
 
-        # Omitted website
-        res_omitted = self.client.post(self.brand_url, {"name": "Apple"}, format="json")
-        self.assertEqual(res_omitted.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res_omitted.data["website"], "")
-        brand_id = res_omitted.data["id"]
+        # Minimal creation
+        res_minimal = self.client.post(self.brand_url, {"name": "Apple"}, format="json")
+        self.assertEqual(res_minimal.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn("website", res_minimal.data)
+        brand_id = res_minimal.data["id"]
 
-        # Blank string website
-        res_blank = self.client.post(self.brand_url, {"name": "Samsung", "website": ""}, format="json")
-        self.assertEqual(res_blank.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res_blank.data["website"], "")
-
-        # Null website & null description
+        # Null description normalized to empty string
         res_null = self.client.post(
             self.brand_url,
-            {"name": "Nike", "website": None, "description": None},
+            {"name": "Nike", "description": None},
             format="json",
         )
         self.assertEqual(res_null.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res_null.data["website"], "")
+        self.assertNotIn("website", res_null.data)
         self.assertEqual(res_null.data["description"], "")
 
-        # Whitespace-only website
-        res_ws = self.client.post(
-            self.brand_url,
-            {"name": "Adidas", "website": "   "},
-            format="json",
-        )
-        self.assertEqual(res_ws.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res_ws.data["website"], "")
-
-        # Partial update without website preserves/allows update
+        # Partial update
         detail_url = reverse("brand-detail", kwargs={"pk": brand_id})
         res_patch = self.client.patch(detail_url, {"description": "Consumer electronics"}, format="json")
         self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
         self.assertEqual(res_patch.data["description"], "Consumer electronics")
-        self.assertEqual(res_patch.data["website"], "")
+        self.assertNotIn("website", res_patch.data)
 
-    # 2. Brand creation with valid website
-    def test_brand_creation_with_valid_website(self):
+    # 2. Category and Product serializers omit removed SEO fields
+    def test_category_and_product_omit_removed_seo_fields(self):
         self.client.force_authenticate(user=self.staff_user)
-        res = self.client.post(
-            self.brand_url,
-            {"name": "Sony", "website": "https://www.sony.com"},
+
+        cat_res = self.client.get(reverse("category-detail", kwargs={"pk": self.electronics.id}))
+        self.assertEqual(cat_res.status_code, status.HTTP_200_OK)
+        self.assertNotIn("seo_title", cat_res.data)
+        self.assertNotIn("seo_description", cat_res.data)
+
+        apple = Brand.objects.create(name="Apple", slug="apple-seo-check", is_active=True)
+        prod_res = self.client.post(
+            self.product_url,
+            {
+                "name": "MacBook Pro",
+                "category": str(self.electronics.id),
+                "brand": str(apple.id),
+                "sku": "APP-MBP-001",
+            },
             format="json",
         )
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res.data["website"], "https://www.sony.com")
+        self.assertEqual(prod_res.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn("seo_title", prod_res.data)
+        self.assertNotIn("seo_description", prod_res.data)
 
-        # Omitting website on PATCH preserves existing website
-        detail_url = reverse("brand-detail", kwargs={"pk": res.data["id"]})
-        res_patch = self.client.patch(detail_url, {"description": "Electronics"}, format="json")
-        self.assertEqual(res_patch.status_code, status.HTTP_200_OK)
-        self.assertEqual(res_patch.data["website"], "https://www.sony.com")
-
-    # 3. Brand creation with invalid website rejected
-    def test_brand_creation_with_invalid_website_rejected(self):
+    # 3. Product creation with selected brand
+    def test_product_creation_with_brand(self):
         self.client.force_authenticate(user=self.staff_user)
-        res = self.client.post(
-            self.brand_url,
-            {"name": "BadURLBrand", "website": "not-a-valid-url"},
-            format="json",
-        )
-        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("website", res.data)
-
-    # 4. Product creation with selected brand and no website
-    def test_product_creation_with_brand_without_website(self):
-        self.client.force_authenticate(user=self.staff_user)
-        apple = Brand.objects.create(name="Apple", slug="apple-no-site", website="", is_active=True)
+        apple = Brand.objects.create(name="Apple", slug="apple-no-site", is_active=True)
 
         payload = {
             "name": "iPhone 17 Pro",
@@ -1706,7 +1684,7 @@ class BrandOptionalWebsiteAndProductCreationFlowTestCase(APITestCase):
     # 6 & 7. Product creation with dynamic category attributes & variants
     def test_product_creation_with_dynamic_attributes_and_variants(self):
         self.client.force_authenticate(user=self.staff_user)
-        apple = Brand.objects.create(name="Apple", slug="apple-dyn", website="", is_active=True)
+        apple = Brand.objects.create(name="Apple", slug="apple-dyn", is_active=True)
 
         # Configure dynamic attributes for Mobiles & Smartphones
         attr_storage = AttributeDefinition.objects.create(
