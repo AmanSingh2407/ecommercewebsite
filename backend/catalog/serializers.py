@@ -5,7 +5,7 @@ Technology: Django REST Framework (DRF)
 
 Provides production-ready serializers for:
 1. CategorySerializer (nested hierarchies, circular prevention, active parent validation)
-2. BrandSerializer (manufacturer/brand profiles, slug & website validation)
+2. BrandSerializer (manufacturer/brand profiles, slug validation)
 3. ProductImageSerializer (gallery management, format/size validation, primary constraint)
 4. ProductSerializer (universal catalog entity, SKU normalization, JSON attributes)
 
@@ -412,8 +412,6 @@ class CategorySerializer(serializers.ModelSerializer):
             "ancestors",
             "is_active",
             "display_order",
-            "seo_title",
-            "seo_description",
             "created_at",
             "updated_at",
         ]
@@ -493,7 +491,7 @@ class CategorySerializer(serializers.ModelSerializer):
 class BrandSerializer(serializers.ModelSerializer):
     """
     Brand / Manufacturer serializer.
-    Handles brand profile details, optional website URL, logo validation,
+    Handles brand profile details, logo validation,
     and URL slug uniqueness.
     """
 
@@ -509,13 +507,6 @@ class BrandSerializer(serializers.ModelSerializer):
         allow_null=True,
         help_text="Optional detailed brand background or manufacturer overview.",
     )
-    website = serializers.URLField(
-        max_length=500,
-        required=False,
-        allow_blank=True,
-        allow_null=True,
-        help_text="Optional official brand website URL.",
-    )
     products_count = serializers.IntegerField(
         source="products.count",
         read_only=True,
@@ -530,7 +521,6 @@ class BrandSerializer(serializers.ModelSerializer):
             "slug",
             "description",
             "logo",
-            "website",
             "is_active",
             "products_count",
             "created_at",
@@ -570,10 +560,6 @@ class BrandSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Logo image file size cannot exceed 10 MB.")
         return value
 
-    def validate_website(self, value: str | None) -> str:
-        if value is None:
-            return ""
-        return value.strip()
 
 
 
@@ -685,7 +671,7 @@ class ProductSerializer(serializers.ModelSerializer):
         max_length=255,
         required=False,
         allow_blank=True,
-        help_text="Unique SEO URL slug. Auto-generated from name if omitted.",
+        help_text="Unique URL slug. Auto-generated from name if omitted.",
     )
 
     class Meta:
@@ -707,8 +693,6 @@ class ProductSerializer(serializers.ModelSerializer):
             "primary_image",
             "is_active",
             "is_featured",
-            "seo_title",
-            "seo_description",
             "created_at",
             "updated_at",
         ]
