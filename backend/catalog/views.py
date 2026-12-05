@@ -806,9 +806,8 @@ class ProductViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-# ============================================================================
+
 # ATTRIBUTE PERMISSION
-# ============================================================================
 
 class HasAttributeManagePermission(permissions.BasePermission):
     """
@@ -830,9 +829,8 @@ class HasAttributeManagePermission(permissions.BasePermission):
         return has_permission(user, "catalog.category.manage", request=request)
 
 
-# ============================================================================
+
 # ATTRIBUTE DEFINITION VIEWSET
-# ============================================================================
 
 @extend_schema_view(
     list=extend_schema(
