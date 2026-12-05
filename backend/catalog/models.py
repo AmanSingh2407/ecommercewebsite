@@ -55,7 +55,7 @@ class Category(BaseModel):
     description = models.TextField(
         blank=True,
         default="",
-        help_text="Detailed category description for storefront and SEO.",
+        help_text="Detailed category description for storefront.",
     )
     image = models.ImageField(
         upload_to="categories/",
@@ -83,18 +83,6 @@ class Category(BaseModel):
         help_text="Sort order for catalog navigation menus (lower numbers display first).",
     )
 
-    # SEO Metadata
-    seo_title = models.CharField(
-        max_length=255,
-        blank=True,
-        default="",
-        help_text="Custom HTML title tag for search engine optimization.",
-    )
-    seo_description = models.TextField(
-        blank=True,
-        default="",
-        help_text="Meta description snippet for search engine indexing.",
-    )
 
     class Meta:
         verbose_name = "Category"
@@ -187,12 +175,6 @@ class Brand(BaseModel):
         blank=True,
         null=True,
         help_text="Brand logo image.",
-    )
-    website = models.URLField(
-        max_length=500,
-        blank=True,
-        default="",
-        help_text="Official brand website URL.",
     )
     is_active = models.BooleanField(
         default=True,
@@ -459,7 +441,7 @@ class Product(BaseModel):
     slug = models.SlugField(
         max_length=255,
         unique=True,
-        help_text="Unique SEO URL slug. Auto-generated from name if not provided.",
+        help_text="Unique URL slug. Auto-generated from name if not provided.",
     )
     # unique=True already provisions a unique b-tree index at database level.
     sku = models.CharField(
@@ -518,18 +500,6 @@ class Product(BaseModel):
         help_text="Highlights this product on storefront homepages and banner sections.",
     )
 
-    # SEO Metadata
-    seo_title = models.CharField(
-        max_length=255,
-        blank=True,
-        default="",
-        help_text="Custom HTML title tag for SEO.",
-    )
-    seo_description = models.TextField(
-        blank=True,
-        default="",
-        help_text="Custom meta description for search engine listings.",
-    )
 
     class Meta:
         verbose_name = "Product"
@@ -687,7 +657,7 @@ class ProductImage(BaseModel):
         max_length=255,
         blank=True,
         default="",
-        help_text="Accessible image description for screen readers and SEO.",
+        help_text="Accessible image description for screen readers.",
     )
     is_primary = models.BooleanField(
         default=False,
