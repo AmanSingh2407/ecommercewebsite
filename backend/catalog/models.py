@@ -1,9 +1,66 @@
 import uuid
+from decimal import Decimal
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.db.models import F, Q
 from django.utils.text import slugify
 
 from core.models import BaseModel
+
+
+# Currencies whose official ISO 4217 minor unit is NOT 2 decimal places (0-decimal or 3-decimal).
+# Rejected explicitly because ProductPrice stores amounts with decimal_places=2.
+NON_TWO_DECIMAL_ISO_CURRENCIES = frozenset({
+    "BHD", "BIF", "CLP", "DJF", "GNF", "IQD", "ISK", "JOD", "JPY", "KMF",
+    "KRW", "KWD", "LYD", "OMR", "PYG", "RWF", "TND", "UGX", "VND", "VUV",
+    "XAF", "XOF", "XPF",
+})
+
+SUPPORTED_ISO_4217_CURRENCIES = frozenset({
+    "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN",
+    "BAM", "BBD", "BDT", "BGN", "BMD", "BND", "BOB", "BRL", "BSD", "BTN",
+    "BWP", "BYN", "BZD", "CAD", "CDF", "CHF", "CNY", "COP", "CRC", "CUP",
+    "CVE", "CZK", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR", "FJD",
+    "FKP", "GBP", "GEL", "GHS", "GIP", "GMD", "GTQ", "GYD", "HKD", "HNL",
+    "HRK", "HTG", "HUF", "IDR", "ILS", "INR", "IRR", "JMD", "KES", "KGS",
+    "KHR", "KPW", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "MAD",
+    "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK",
+    "MXN", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "PAB",
+    "PEN", "PGK", "PHP", "PKR", "PLN", "QAR", "RON", "RSD", "RUB", "SAR",
+    "SBD", "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP",
+    "STN", "SYP", "SZL", "THB", "TJS", "TMT", "TOP", "TRY", "TTD", "TWD",
+    "TZS", "UAH", "USD", "UYU", "UZS", "VES", "WST", "XCD", "YER", "ZAR",
+    "ZMW", "ZWL",
+})
+
+
+def validate_iso_4217_currency(value: str) -> str:
+    """Validates a 3-letter ISO 4217 currency code supported at 2-decimal precision."""
+    if not isinstance(value, str):
+        raise ValidationError("Currency must be a 3-letter ISO 4217 string (e.g., 'INR', 'USD').")
+    normalized = value.strip().upper()
+    if len(normalized) != 3 or not normalized.isalpha():
+        raise ValidationError(f"'{value}' is not a valid 3-letter ISO 4217 currency code.")
+    if normalized in NON_TWO_DECIMAL_ISO_CURRENCIES:
+        raise ValidationError(
+            f"Currency '{normalized}' does not use 2 decimal places and is unsupported by the current 2-decimal monetary schema."
+        )
+    if normalized not in SUPPORTED_ISO_4217_CURRENCIES:
+        raise ValidationError(
+            f"'{value}' is not a supported ISO 4217 currency code (e.g., INR, USD, EUR, GBP, AED)."
+        )
+    return normalized
+
+
+def _validate_finite_decimal(value, field_name: str) -> None:
+    """Rejects non-Decimal, NaN, Infinity, or negative decimal values."""
+    if value is None:
+        return
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValidationError({field_name: f"'{field_name}' must be a finite decimal number."})
+    if value < Decimal("0.00"):
+        raise ValidationError({field_name: f"'{field_name}' cannot be negative."})
 
 
 def generate_unique_slug(instance, source_text: str, slug_field_name: str = "slug") -> str:
@@ -709,3 +766,301 @@ class ProductImage(BaseModel):
     def __str__(self):
         role = "Primary" if self.is_primary else f"Order {self.display_order}"
         return f"Image for {self.product.name} ({role})"
+
+
+# ============================================================================
+# 9. TAX RATE MODEL
+# ============================================================================
+
+
+class TaxRate(BaseModel):
+    """
+    Reusable tax rate configuration inside Catalog (e.g. Zero Rated, GST 5%, GST 18%).
+    Supports dynamic staff configuration without hardcoded tax slabs.
+    """
+
+    name = models.CharField(
+        max_length=120,
+        db_index=True,
+        help_text="Human-readable tax name (e.g. 'GST 18%', 'Zero Rated').",
+    )
+    code = models.SlugField(
+        max_length=60,
+        unique=True,
+        help_text="Unique tax identifier (normalized lowercase with underscores, e.g. 'gst_18').",
+    )
+    rate_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.00")),
+            MaxValueValidator(Decimal("100.00")),
+        ],
+        help_text="Tax percentage between 0.00 and 100.00.",
+    )
+    hsn_sac_code = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Optional HSN/SAC tax classification code.",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Whether this tax rate is active for new product price assignments.",
+    )
+
+    class Meta:
+        verbose_name = "Tax Rate"
+        verbose_name_plural = "Tax Rates"
+        ordering = ["rate_percentage", "name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(rate_percentage__gte=Decimal("0.00"))
+                & Q(rate_percentage__lte=Decimal("100.00")),
+                name="cat_tax_rate_pct_0_100",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["is_active", "rate_percentage"], name="cat_tax_active_rate_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.name is not None:
+            self.name = self.name.strip()
+        if not self.name:
+            raise ValidationError({"name": "Tax rate name cannot be blank."})
+
+        if self.code:
+            self.code = self.code.strip().lower().replace("-", "_")
+        elif self.name:
+            self.code = slugify(self.name).replace("-", "_")
+        if not self.code:
+            raise ValidationError({"code": "Tax rate code cannot be blank."})
+
+        if self.hsn_sac_code:
+            self.hsn_sac_code = self.hsn_sac_code.strip().upper()
+
+        _validate_finite_decimal(self.rate_percentage, "rate_percentage")
+        if self.rate_percentage is not None and self.rate_percentage > Decimal("100.00"):
+            raise ValidationError(
+                {"rate_percentage": "Tax percentage must be between 0.00 and 100.00."}
+            )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} ({self.rate_percentage}%)"
+
+
+# ============================================================================
+# 10. PRODUCT PRICE MODEL
+# ============================================================================
+
+
+class ProductPrice(BaseModel):
+    """
+    Simplified product-level (variant=NULL) and variant-level pricing stored in Catalog.
+    Enforces one pricing record per product or variant per ISO 4217 currency.
+    Uses 2-decimal precision (decimal_places=2).
+    """
+
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.RESTRICT,
+        related_name="catalog_prices",
+        help_text="Parent Product. Restricted from deletion while pricing records exist.",
+    )
+    variant = models.ForeignKey(
+        ProductVariant,
+        on_delete=models.RESTRICT,
+        related_name="catalog_prices",
+        null=True,
+        blank=True,
+        help_text="Optional ProductVariant. NULL indicates product-level pricing.",
+    )
+    currency = models.CharField(
+        max_length=3,
+        default="INR",
+        db_index=True,
+        help_text="ISO 4217 three-letter currency code (e.g. 'INR', 'USD', 'EUR').",
+    )
+    mrp = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Maximum Retail Price (tax-inclusive ceiling, >= 0.00).",
+    )
+    selling_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Selling price before tax calculation or tax-inclusive depending on is_tax_inclusive.",
+    )
+    tax_rate = models.ForeignKey(
+        TaxRate,
+        on_delete=models.PROTECT,
+        related_name="product_prices",
+        null=True,
+        blank=True,
+        help_text="Optional TaxRate assignment. Protected from accidental deletion while referenced.",
+    )
+    is_tax_inclusive = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Optional override for tax inclusivity; NULL inherits StoreConfig setting.",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Whether this pricing record is active and eligible for purchase.",
+    )
+
+    class Meta:
+        verbose_name = "Product Price"
+        verbose_name_plural = "Product Prices"
+        ordering = ["currency", "-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(mrp__gte=Decimal("0.00")),
+                name="cat_price_mrp_non_neg",
+            ),
+            models.CheckConstraint(
+                condition=Q(selling_price__gte=Decimal("0.00")),
+                name="cat_price_selling_non_neg",
+            ),
+            models.CheckConstraint(
+                condition=Q(selling_price__lte=F("mrp")),
+                name="cat_price_selling_lte_mrp",
+            ),
+            models.UniqueConstraint(
+                fields=["product", "currency"],
+                condition=Q(variant__isnull=True),
+                name="cat_price_uniq_prod_curr",
+            ),
+            models.UniqueConstraint(
+                fields=["variant", "currency"],
+                condition=Q(variant__isnull=False),
+                name="cat_price_uniq_var_curr",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["product", "variant", "currency", "is_active"],
+                name="cat_price_pvc_act_idx",
+            ),
+            models.Index(
+                fields=["currency", "is_active"],
+                name="cat_price_curr_act_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+
+        from catalog.pricing import (
+            calculate_price_breakdown,
+            get_store_pricing_settings,
+            resolve_effective_tax_and_inclusivity,
+            validate_currency_for_store,
+        )
+
+        store_settings = get_store_pricing_settings()
+        try:
+            self.currency = validate_currency_for_store(
+                self.currency, store_settings=store_settings
+            )
+        except ValidationError as exc:
+            raise ValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else {"currency": exc.messages}
+            )
+
+        _validate_finite_decimal(self.mrp, "mrp")
+        _validate_finite_decimal(self.selling_price, "selling_price")
+
+        if (
+            self.mrp is not None
+            and self.selling_price is not None
+            and self.mrp.is_finite()
+            and self.selling_price.is_finite()
+            and self.selling_price > self.mrp
+        ):
+            raise ValidationError({"selling_price": "Selling price cannot exceed MRP."})
+
+        if self.variant_id and self.product_id:
+            var_product_id = (
+                self.variant.product_id
+                if ProductPrice.variant.is_cached(self)
+                else ProductVariant.objects.filter(pk=self.variant_id)
+                .values_list("product_id", flat=True)
+                .first()
+            )
+            if var_product_id is not None and var_product_id != self.product_id:
+                raise ValidationError(
+                    {"variant": "Selected variant does not belong to the specified product."}
+                )
+
+        # Disallow assigning an inactive TaxRate on new records or when switching tax_rate_id
+        if self.tax_rate_id:
+            tax_active = (
+                self.tax_rate.is_active
+                if ProductPrice.tax_rate.is_cached(self)
+                else TaxRate.objects.filter(pk=self.tax_rate_id)
+                .values_list("is_active", flat=True)
+                .first()
+            )
+            if tax_active is False:
+                is_new_assignment = self._state.adding
+                if not is_new_assignment and self.pk:
+                    prev_tax_id = (
+                        ProductPrice.objects.filter(pk=self.pk)
+                        .values_list("tax_rate_id", flat=True)
+                        .first()
+                    )
+                    is_new_assignment = prev_tax_id != self.tax_rate_id
+                if is_new_assignment:
+                    raise ValidationError(
+                        {"tax_rate": "Inactive tax rates cannot be used for new price assignments."}
+                    )
+
+        # Enforce final tax-inclusive price <= MRP when tax is applied exclusively
+        if (
+            self.mrp is not None
+            and self.selling_price is not None
+            and self.mrp.is_finite()
+            and self.selling_price.is_finite()
+        ):
+            eff_rate, eff_inclusive = resolve_effective_tax_and_inclusivity(
+                tax_rate=self.tax_rate if self.tax_rate_id else None,
+                is_tax_inclusive=self.is_tax_inclusive,
+                store_settings=store_settings,
+            )
+            breakdown = calculate_price_breakdown(
+                mrp=self.mrp,
+                selling_price=self.selling_price,
+                tax_percentage=eff_rate,
+                is_tax_inclusive=eff_inclusive,
+                currency=self.currency or store_settings["currency"],
+            )
+            if breakdown["final_price"] > self.mrp:
+                raise ValidationError(
+                    {
+                        "selling_price": (
+                            f"Final tax-inclusive price ({breakdown['final_price']}) "
+                            f"cannot exceed MRP ({self.mrp})."
+                        )
+                    }
+                )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        target = self.variant.sku if self.variant_id else self.product.sku
+        return f"{target} [{self.currency} {self.selling_price} / MRP {self.mrp}]"

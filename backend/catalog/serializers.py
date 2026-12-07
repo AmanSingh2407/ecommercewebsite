@@ -4,28 +4,43 @@ Module: catalog.serializers
 Technology: Django REST Framework (DRF)
 
 Provides production-ready serializers for:
-1. CategorySerializer (nested hierarchies, circular prevention, active parent validation)
-2. BrandSerializer (manufacturer/brand profiles, slug validation)
-3. ProductImageSerializer (gallery management, format/size validation, primary constraint)
-4. ProductSerializer (universal catalog entity, SKU normalization, JSON attributes)
-
-Follows Dedicated Installation Architecture:
-- Zero multi-tenancy or tenant-filtering coupling.
-- Clean separation of concerns: Pricing and Inventory remain decoupled.
+1. CategorySerializer & Attribute Serializers
+2. BrandSerializer
+3. ProductImageSerializer & ProductVariantSerializer (with nested pricing)
+4. ProductSerializer (unified product + pricing creation, variant pricing & price range)
+5. TaxRateSerializer & ProductPrice serializers
 """
 
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 
 from .models import (
-    Category,
-    Brand,
-    Product,
-    ProductImage,
     AttributeDefinition,
     AttributeOption,
+    Brand,
+    Category,
     CategoryAttribute,
+    Product,
+    ProductImage,
+    ProductPrice,
     ProductVariant,
+    TaxRate,
+    compute_canonical_combination_key,
+)
+from .pricing import (
+    calculate_price_breakdown,
+    compute_variant_price_range,
+    format_pricing_response,
+    get_store_pricing_settings,
+    resolve_effective_tax_and_inclusivity,
+    select_price_for_currency,
+    serialize_product_price,
+    upsert_product_price,
+    validate_currency_for_store,
 )
 from .services import DynamicAttributeValidationService
 
@@ -270,11 +285,368 @@ class CategoryConfigurationSerializer(serializers.Serializer):
         return CategoryConfigurationAttributeSerializer(cat_attrs, many=True).data
 
 
+# ============================================================================
+# TAX RATE & PRODUCT PRICE SERIALIZERS
+# ============================================================================
+
+
+def _translate_django_validation_error(exc: DjangoValidationError):
+    """Convert Django ValidationError into DRF ValidationError preserving field errors."""
+    if hasattr(exc, "message_dict"):
+        raise serializers.ValidationError(exc.message_dict) from exc
+    raise serializers.ValidationError(exc.messages) from exc
+
+
+@extend_schema_serializer(component_name="CatalogTaxRate")
+class TaxRateSerializer(serializers.ModelSerializer):
+    """Serializer for dynamic reusable TaxRate configuration inside Catalog."""
+
+    code = serializers.SlugField(
+        max_length=60,
+        required=False,
+        allow_blank=True,
+        help_text="Unique tax identifier (e.g. 'gst_18', 'zero_rated'). Auto-generated from name if omitted.",
+    )
+    rate_percentage = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        max_value=Decimal("100.00"),
+        help_text="Tax percentage between 0.00 and 100.00.",
+    )
+    hsn_sac_code = serializers.CharField(
+        max_length=20,
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="Optional HSN/SAC tax classification code.",
+    )
+
+    class Meta:
+        model = TaxRate
+        fields = [
+            "id",
+            "name",
+            "code",
+            "rate_percentage",
+            "hsn_sac_code",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_name(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("Tax rate name cannot be blank.")
+        return cleaned
+
+    def validate_code(self, value: str) -> str:
+        if value:
+            normalized = value.strip().lower().replace("-", "_")
+            qs = TaxRate.objects.filter(code__iexact=normalized)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    f"A tax rate with code '{normalized}' already exists."
+                )
+            return normalized
+        return value
+
+    def validate_hsn_sac_code(self, value: str) -> str:
+        return (value or "").strip().upper()
+
+    def validate_rate_percentage(self, value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise serializers.ValidationError("Tax rate must be a finite decimal number.")
+        return value
+
+    def create(self, validated_data):
+        try:
+            return super().create(validated_data)
+        except (DjangoValidationError, IntegrityError) as exc:
+            if isinstance(exc, DjangoValidationError):
+                _translate_django_validation_error(exc)
+            raise serializers.ValidationError(
+                {"code": "A tax rate with this code already exists."}
+            ) from exc
+
+    def update(self, instance, validated_data):
+        try:
+            return super().update(instance, validated_data)
+        except (DjangoValidationError, IntegrityError) as exc:
+            if isinstance(exc, DjangoValidationError):
+                _translate_django_validation_error(exc)
+            raise serializers.ValidationError(
+                {"code": "A tax rate with this code already exists."}
+            ) from exc
+
+
+class ProductPriceWriteSerializer(serializers.Serializer):
+    """Input serializer for product-level or variant-level pricing configuration."""
+
+    currency = serializers.CharField(
+        max_length=3,
+        required=False,
+        allow_blank=True,
+        help_text="3-letter ISO 4217 currency code (defaults to StoreConfig.currency).",
+    )
+    mrp = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        help_text="Maximum Retail Price (tax-inclusive ceiling, >= 0.00).",
+    )
+    selling_price = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        help_text="Selling price before or including tax based on is_tax_inclusive.",
+    )
+    tax_rate = serializers.PrimaryKeyRelatedField(
+        queryset=TaxRate.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text="Optional active TaxRate UUID.",
+    )
+    is_tax_inclusive = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        help_text="Optional override for tax inclusivity; null inherits StoreConfig.",
+    )
+    is_active = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text="Whether this price record is active and purchasable.",
+    )
+
+    def _get_store_settings(self) -> dict:
+        if "_store_pricing_settings" in self.context:
+            return self.context["_store_pricing_settings"]
+        return get_store_pricing_settings()
+
+    def validate(self, attrs: dict) -> dict:
+        store_settings = self._get_store_settings()
+        existing_price: ProductPrice | None = self.context.get("existing_price")
+
+        if "currency" in attrs and attrs["currency"]:
+            try:
+                attrs["currency"] = validate_currency_for_store(
+                    attrs["currency"], store_settings=store_settings
+                )
+            except DjangoValidationError as exc:
+                _translate_django_validation_error(exc)
+        elif existing_price is not None:
+            attrs["currency"] = existing_price.currency
+        else:
+            attrs["currency"] = validate_currency_for_store(
+                None, store_settings=store_settings
+            )
+
+        # Require explicit repricing when switching currency of an existing price record
+        if (
+            existing_price is not None
+            and attrs["currency"] != existing_price.currency
+            and ("mrp" not in attrs or "selling_price" not in attrs)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "currency": (
+                        "Changing currency requires explicit repricing; "
+                        "provide both 'mrp' and 'selling_price'."
+                    )
+                }
+            )
+
+        if existing_price is None:
+            if "mrp" not in attrs:
+                raise serializers.ValidationError({"mrp": "This field is required."})
+            if "selling_price" not in attrs:
+                raise serializers.ValidationError({"selling_price": "This field is required."})
+
+        mrp = attrs.get("mrp", existing_price.mrp if existing_price else None)
+        selling_price = attrs.get(
+            "selling_price", existing_price.selling_price if existing_price else None
+        )
+
+        if not mrp.is_finite() or not selling_price.is_finite():
+            raise serializers.ValidationError(
+                "Monetary values must be finite decimal numbers (NaN/Infinity not allowed)."
+            )
+
+        if selling_price > mrp:
+            raise serializers.ValidationError(
+                {"selling_price": "Selling price cannot exceed MRP."}
+            )
+
+        tax_rate = attrs.get(
+            "tax_rate", existing_price.tax_rate if existing_price else None
+        )
+        if tax_rate is not None and not tax_rate.is_active:
+            is_new_assignment = (
+                existing_price is None or existing_price.tax_rate_id != tax_rate.pk
+            )
+            if is_new_assignment:
+                raise serializers.ValidationError(
+                    {"tax_rate": "Inactive tax rates cannot be used for new price assignments."}
+                )
+
+        is_tax_inclusive = attrs.get(
+            "is_tax_inclusive",
+            existing_price.is_tax_inclusive if existing_price else None,
+        )
+
+        eff_rate, eff_inclusive = resolve_effective_tax_and_inclusivity(
+            tax_rate=tax_rate,
+            is_tax_inclusive=is_tax_inclusive,
+            store_settings=store_settings,
+        )
+        breakdown = calculate_price_breakdown(
+            mrp=mrp,
+            selling_price=selling_price,
+            tax_percentage=eff_rate,
+            is_tax_inclusive=eff_inclusive,
+            currency=attrs["currency"],
+        )
+        if breakdown["final_price"] > mrp:
+            raise serializers.ValidationError(
+                {
+                    "selling_price": (
+                        f"Final tax-inclusive price ({breakdown['final_price']}) "
+                        f"cannot exceed MRP ({mrp})."
+                    )
+                }
+            )
+
+        attrs["mrp"] = mrp
+        attrs["selling_price"] = selling_price
+        attrs["tax_rate"] = tax_rate
+        attrs["is_tax_inclusive"] = is_tax_inclusive
+        if existing_price is not None and "is_active" not in self.initial_data:
+            attrs["is_active"] = existing_price.is_active
+
+        return attrs
+
+
+class ProductPriceCalculatedSerializer(serializers.Serializer):
+    """Calculated pricing breakdown returned within product, variant, and pricing APIs."""
+
+    id = serializers.UUIDField(read_only=True)
+    currency = serializers.CharField(read_only=True, help_text="ISO 4217 3-letter currency code.")
+    mrp = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    selling_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    base_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    discount_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    discount_percentage = serializers.DecimalField(max_digits=5, decimal_places=2, read_only=True)
+    tax_rate = serializers.UUIDField(read_only=True, allow_null=True)
+    tax_rate_code = serializers.CharField(read_only=True, allow_null=True)
+    tax_percentage = serializers.DecimalField(max_digits=5, decimal_places=2, read_only=True)
+    tax_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    is_tax_inclusive = serializers.BooleanField(read_only=True)
+    final_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+
+
+class ProductPriceRangeSerializer(serializers.Serializer):
+    """Minimum and maximum payable prices across active variants in a single currency."""
+
+    currency = serializers.CharField(read_only=True)
+    min_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    max_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+
+@extend_schema_field(ProductPriceCalculatedSerializer(allow_null=True))
+class PricingNestedField(serializers.Field):
+    """Custom nested field accepting write pricing payloads and outputting calculated breakdowns."""
+
+    def get_attribute(self, instance):
+        return instance
+
+    def _get_store_settings_and_currency(self) -> tuple[dict, str, bool]:
+        context = getattr(self, "context", {}) or {}
+        store_settings = context.get("_store_pricing_settings")
+        if store_settings is None:
+            store_settings = get_store_pricing_settings()
+        currency = context.get("_pricing_currency") or store_settings["currency"]
+        can_view_all = bool(context.get("_can_view_all_products", False))
+        return store_settings, currency, can_view_all
+
+    def to_internal_value(self, data):
+        if data is None:
+            return None
+        if not isinstance(data, dict):
+            raise serializers.ValidationError("Pricing must be a JSON object.")
+
+        existing_price = None
+        parent_instance = getattr(self.parent, "instance", None)
+        if parent_instance is not None:
+            store_settings, target_currency, _ = self._get_store_settings_and_currency()
+            raw_curr = data.get("currency")
+            if raw_curr:
+                try:
+                    target_currency = validate_currency_for_store(
+                        raw_curr, store_settings=store_settings
+                    )
+                except DjangoValidationError:
+                    pass
+            if isinstance(parent_instance, Product):
+                existing_price = (
+                    ProductPrice.objects.filter(
+                        product=parent_instance,
+                        variant__isnull=True,
+                        currency=target_currency,
+                    )
+                    .select_related("tax_rate")
+                    .first()
+                )
+            elif isinstance(parent_instance, ProductVariant):
+                existing_price = (
+                    ProductPrice.objects.filter(
+                        product_id=parent_instance.product_id,
+                        variant=parent_instance,
+                        currency=target_currency,
+                    )
+                    .select_related("tax_rate")
+                    .first()
+                )
+
+        ctx = dict(getattr(self, "context", {}) or {})
+        if existing_price is not None:
+            ctx["existing_price"] = existing_price
+
+        write_serializer = ProductPriceWriteSerializer(data=data, context=ctx)
+        write_serializer.is_valid(raise_exception=True)
+        return write_serializer.validated_data
+
+    def to_representation(self, instance):
+        store_settings, currency, can_view_all = self._get_store_settings_and_currency()
+        if hasattr(instance, "_prefetched_objects_cache") and "catalog_prices" in instance._prefetched_objects_cache:
+            prices = instance._prefetched_objects_cache["catalog_prices"]
+        elif isinstance(instance, Product):
+            prices = instance.catalog_prices.filter(variant__isnull=True).select_related("tax_rate")
+        else:
+            prices = instance.catalog_prices.select_related("tax_rate")
+
+        matched = select_price_for_currency(
+            prices, currency=currency, include_inactive=can_view_all
+        )
+        breakdown = serialize_product_price(
+            matched,
+            store_settings=store_settings,
+            include_inactive=can_view_all,
+        )
+        return format_pricing_response(breakdown)
+
+
 # PRODUCT VARIANT SERIALIZER
 
 class ProductVariantSerializer(serializers.ModelSerializer):
     """
-    Serializer for purchasable ProductVariant combinations.
+    Serializer for purchasable ProductVariant combinations with nested pricing support.
     Validates variant attributes against category variant specifications,
     enforces active options, and prevents duplicate combinations.
     """
@@ -286,6 +658,12 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     )
     product_name = serializers.CharField(source="product.name", read_only=True)
     images = serializers.SerializerMethodField(read_only=True)
+    pricing = PricingNestedField(
+        required=False,
+        allow_null=True,
+        help_text="Variant-specific pricing input (on write) or calculated breakdown (on read).",
+    )
+    is_purchasable = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = ProductVariant
@@ -298,6 +676,8 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "combination_key",
             "is_active",
             "display_order",
+            "pricing",
+            "is_purchasable",
             "images",
             "created_at",
             "updated_at",
@@ -306,10 +686,23 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "id",
             "product_name",
             "combination_key",
+            "is_purchasable",
             "images",
             "created_at",
             "updated_at",
         ]
+
+    def get_is_purchasable(self, obj) -> bool:
+        if not obj.is_active:
+            return False
+        store_settings = self.context.get("_store_pricing_settings") or get_store_pricing_settings()
+        currency = self.context.get("_pricing_currency") or store_settings["currency"]
+        prices = (
+            obj._prefetched_objects_cache["catalog_prices"]
+            if hasattr(obj, "_prefetched_objects_cache") and "catalog_prices" in obj._prefetched_objects_cache
+            else obj.catalog_prices.all()
+        )
+        return select_price_for_currency(prices, currency=currency, include_inactive=False) is not None
 
     def get_images(self, obj) -> list[dict]:
         request = self.context.get("request")
@@ -323,6 +716,25 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             }
             for img in obj.images.all()
         ]
+
+    def to_internal_value(self, data):
+        nested_product = self.context.get("product")
+        if (
+            nested_product is not None
+            and isinstance(data, dict)
+            and "product" in data
+            and data.get("product") not in (None, "")
+        ):
+            if str(data.get("product")).strip() != str(nested_product.pk):
+                raise serializers.ValidationError(
+                    {"product": "Payload product ID conflicts with the URL product."}
+                )
+        ret = super().to_internal_value(data)
+        if nested_product is not None:
+            ret["product"] = nested_product
+        if "attributes" in ret and isinstance(ret["attributes"], dict):
+            ret["combination_key"] = compute_canonical_combination_key(ret["attributes"])
+        return ret
 
     def validate_sku(self, value: str) -> str:
         value = value.strip().upper()
@@ -358,6 +770,46 @@ class ProductVariantSerializer(serializers.ModelSerializer):
                 )
 
         return data
+
+    @transaction.atomic
+    def create(self, validated_data: dict) -> ProductVariant:
+        pricing_data = validated_data.pop("pricing", None)
+        variant = super().create(validated_data)
+        if pricing_data is not None:
+            try:
+                upsert_product_price(
+                    product=variant.product,
+                    variant=variant,
+                    mrp=pricing_data["mrp"],
+                    selling_price=pricing_data["selling_price"],
+                    currency=pricing_data["currency"],
+                    tax_rate=pricing_data.get("tax_rate"),
+                    is_tax_inclusive=pricing_data.get("is_tax_inclusive"),
+                    is_active=pricing_data.get("is_active", True),
+                )
+            except DjangoValidationError as exc:
+                _translate_django_validation_error(exc)
+        return variant
+
+    @transaction.atomic
+    def update(self, instance: ProductVariant, validated_data: dict) -> ProductVariant:
+        pricing_data = validated_data.pop("pricing", None)
+        variant = super().update(instance, validated_data)
+        if pricing_data is not None:
+            try:
+                upsert_product_price(
+                    product=variant.product,
+                    variant=variant,
+                    mrp=pricing_data["mrp"],
+                    selling_price=pricing_data["selling_price"],
+                    currency=pricing_data["currency"],
+                    tax_rate=pricing_data.get("tax_rate"),
+                    is_tax_inclusive=pricing_data.get("is_tax_inclusive"),
+                    is_active=pricing_data.get("is_active", True),
+                )
+            except DjangoValidationError as exc:
+                _translate_django_validation_error(exc)
+        return variant
 
 
 
@@ -663,6 +1115,19 @@ class ProductSerializer(serializers.ModelSerializer):
         read_only=True,
         help_text="List of purchasable product variants.",
     )
+    pricing = PricingNestedField(
+        required=False,
+        allow_null=True,
+        help_text="Product-level pricing input (on write) or calculated breakdown (on read).",
+    )
+    price_range = serializers.SerializerMethodField(
+        read_only=True,
+        help_text="Min/max final payable price across active variants in the active currency.",
+    )
+    is_purchasable = serializers.SerializerMethodField(
+        read_only=True,
+        help_text="True when active and backed by valid active pricing (product-level or active variant).",
+    )
     primary_image = serializers.SerializerMethodField(
         read_only=True,
         help_text="Primary thumbnail image details for cards and listings.",
@@ -688,6 +1153,9 @@ class ProductSerializer(serializers.ModelSerializer):
             "brand",
             "brand_name",
             "attributes",
+            "pricing",
+            "price_range",
+            "is_purchasable",
             "variants",
             "images",
             "primary_image",
@@ -700,12 +1168,113 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "category_name",
             "brand_name",
+            "price_range",
+            "is_purchasable",
             "variants",
             "images",
             "primary_image",
             "created_at",
             "updated_at",
         ]
+
+    def _get_pricing_context(self) -> tuple[dict, str]:
+        store_settings = (
+            self.context.get("_store_pricing_settings") or get_store_pricing_settings()
+        )
+        currency = self.context.get("_pricing_currency") or store_settings["currency"]
+        return store_settings, currency
+
+    @extend_schema_field(ProductPriceRangeSerializer(allow_null=True))
+    def get_price_range(self, obj) -> dict | None:
+        store_settings, currency = self._get_pricing_context()
+        variants = (
+            obj._prefetched_objects_cache["variants"]
+            if hasattr(obj, "_prefetched_objects_cache")
+            and "variants" in obj._prefetched_objects_cache
+            else obj.variants.prefetch_related("catalog_prices__tax_rate").all()
+        )
+        return compute_variant_price_range(
+            variants, currency=currency, store_settings=store_settings
+        )
+
+    def get_is_purchasable(self, obj) -> bool:
+        if not obj.is_active:
+            return False
+        _, currency = self._get_pricing_context()
+        variants = (
+            list(obj._prefetched_objects_cache["variants"])
+            if hasattr(obj, "_prefetched_objects_cache")
+            and "variants" in obj._prefetched_objects_cache
+            else list(obj.variants.prefetch_related("catalog_prices").all())
+        )
+        if variants:
+            for variant in variants:
+                if not variant.is_active:
+                    continue
+                var_prices = (
+                    variant._prefetched_objects_cache["catalog_prices"]
+                    if hasattr(variant, "_prefetched_objects_cache")
+                    and "catalog_prices" in variant._prefetched_objects_cache
+                    else variant.catalog_prices.all()
+                )
+                if select_price_for_currency(
+                    var_prices, currency=currency, include_inactive=False
+                ):
+                    return True
+            return False
+
+        prod_prices = (
+            obj._prefetched_objects_cache["catalog_prices"]
+            if hasattr(obj, "_prefetched_objects_cache")
+            and "catalog_prices" in obj._prefetched_objects_cache
+            else obj.catalog_prices.filter(variant__isnull=True)
+        )
+        return (
+            select_price_for_currency(
+                prod_prices, currency=currency, include_inactive=False
+            )
+            is not None
+        )
+
+    @transaction.atomic
+    def create(self, validated_data: dict) -> Product:
+        pricing_data = validated_data.pop("pricing", None)
+        product = super().create(validated_data)
+        if pricing_data is not None:
+            try:
+                upsert_product_price(
+                    product=product,
+                    variant=None,
+                    mrp=pricing_data["mrp"],
+                    selling_price=pricing_data["selling_price"],
+                    currency=pricing_data["currency"],
+                    tax_rate=pricing_data.get("tax_rate"),
+                    is_tax_inclusive=pricing_data.get("is_tax_inclusive"),
+                    is_active=pricing_data.get("is_active", True),
+                )
+            except DjangoValidationError as exc:
+                _translate_django_validation_error(exc)
+        return product
+
+    @transaction.atomic
+    def update(self, instance: Product, validated_data: dict) -> Product:
+        pricing_data = validated_data.pop("pricing", None)
+        product = super().update(instance, validated_data)
+        if pricing_data is not None:
+            try:
+                upsert_product_price(
+                    product=product,
+                    variant=None,
+                    mrp=pricing_data["mrp"],
+                    selling_price=pricing_data["selling_price"],
+                    currency=pricing_data["currency"],
+                    tax_rate=pricing_data.get("tax_rate"),
+                    is_tax_inclusive=pricing_data.get("is_tax_inclusive"),
+                    is_active=pricing_data.get("is_active", True),
+                )
+            except DjangoValidationError as exc:
+                _translate_django_validation_error(exc)
+        return product
 
     def to_internal_value(self, data):
         """Normalize empty brand string ('') to None so unbranded products succeed seamlessly."""

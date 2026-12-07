@@ -18,36 +18,68 @@ Architectural Rules:
 - Query optimization: select_related('parent') on all operations.
 """
 
+from decimal import Decimal
+import uuid
+
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, transaction
-from django.db.models import Count, Q
+from django.db.models import (
+    Case,
+    Count,
+    DecimalField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce, Round
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import filters, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from authorization.services import has_permission
 from .models import (
-    Category,
-    Brand,
-    Product,
-    ProductImage,
     AttributeDefinition,
     AttributeOption,
+    Brand,
+    Category,
     CategoryAttribute,
+    Product,
+    ProductImage,
+    ProductPrice,
     ProductVariant,
+    TaxRate,
+)
+from .pricing import (
+    format_pricing_response,
+    get_store_pricing_settings,
+    serialize_product_price,
+    to_finite_decimal,
+    upsert_product_price,
+    validate_currency_for_store,
 )
 from .serializers import (
-    CategorySerializer,
-    BrandSerializer,
-    ProductSerializer,
-    ProductImageSerializer,
     AttributeDefinitionSerializer,
     AttributeOptionSerializer,
+    BrandSerializer,
     CategoryAttributeSerializer,
     CategoryConfigurationSerializer,
+    CategorySerializer,
+    ProductImageSerializer,
+    ProductPriceCalculatedSerializer,
+    ProductPriceWriteSerializer,
+    ProductSerializer,
     ProductVariantSerializer,
+    TaxRateSerializer,
 )
 
 # PAGINATION
@@ -447,6 +479,7 @@ class BrandViewSet(viewsets.ModelViewSet):
 
 
 # PRODUCT PERMISSIONS & ANCESTOR HIERARCHY HELPERS
+
 def _get_public_valid_category_ids() -> set:
     """
     Computes category IDs that are active and whose entire ancestor chain is active.
@@ -512,6 +545,13 @@ class HasProductPermission(permissions.BasePermission):
                 return True
             return has_permission(user, "catalog.product.update", request=request)
 
+        if action in ("pricing", "variant_pricing"):
+            if request.method in permissions.SAFE_METHODS:
+                return True
+            return has_permission(user, "catalog.product.update", request=request) or has_permission(
+                user, "pricing.price_list.manage", request=request
+            )
+
         if request.method == "POST":
             return has_permission(user, "catalog.product.create", request=request)
         elif request.method in ("PUT", "PATCH"):
@@ -522,45 +562,264 @@ class HasProductPermission(permissions.BasePermission):
         return False
 
 
+class HasTaxRatePermission(permissions.BasePermission):
+    """RBAC permission enforcement for Catalog TaxRate management endpoints."""
+
+    message = "You do not have permission to access or manage tax rates."
+
+    VIEW_CODES = (
+        "catalog.category.manage",
+        "catalog.product.view",
+        "catalog.product.update",
+        "pricing.price_list.view",
+        "pricing.price_list.manage",
+    )
+    MANAGE_CODES = (
+        "catalog.category.manage",
+        "catalog.product.update",
+        "pricing.price_list.manage",
+    )
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        if getattr(user, "is_superuser", False):
+            return True
+
+        required = (
+            self.VIEW_CODES
+            if request.method in permissions.SAFE_METHODS
+            else self.MANAGE_CODES
+        )
+        return any(has_permission(user, code, request=request) for code in required)
+
+
+class CatalogProductOrderingFilter(filters.OrderingFilter):
+    """Supports sorting products by final payable price (with NULLS LAST) and core fields."""
+
+    def filter_queryset(self, request, queryset, view):
+        ordering = self.get_ordering(request, queryset, view)
+        if not ordering:
+            return queryset
+
+        expressions = []
+        for item in ordering:
+            if item in ("price", "final_price", "min_price"):
+                expressions.append(F("annotated_min_price").asc(nulls_last=True))
+            elif item in ("-price", "-final_price", "-max_price"):
+                expressions.append(F("annotated_max_price").desc(nulls_last=True))
+            elif item == "-min_price":
+                expressions.append(F("annotated_min_price").desc(nulls_last=True))
+            elif item == "max_price":
+                expressions.append(F("annotated_max_price").asc(nulls_last=True))
+            else:
+                expressions.append(item)
+        return queryset.order_by(*expressions)
+
+
+def _get_request_pricing_context(request) -> tuple[dict, str]:
+    """Resolve and cache StoreConfig pricing defaults and active currency on request."""
+    cached = getattr(request, "_cached_catalog_pricing_ctx", None)
+    if cached is not None:
+        return cached
+
+    try:
+        store_settings = get_store_pricing_settings()
+        raw_currency = request.query_params.get("currency")
+        active_currency = validate_currency_for_store(
+            raw_currency, store_settings=store_settings
+        )
+    except DjangoValidationError as exc:
+        detail = exc.message_dict if hasattr(exc, "message_dict") else {"currency": exc.messages}
+        raise DRFValidationError(detail) from exc
+
+    result = (store_settings, active_currency)
+    request._cached_catalog_pricing_ctx = result
+    return result
+
+
+def _parse_optional_price_param(raw_value: str | None, param_name: str) -> Decimal | None:
+    """Strictly parse non-negative finite Decimal price filter query parameters."""
+    if raw_value is None or not raw_value.strip():
+        return None
+    try:
+        return to_finite_decimal(raw_value.strip(), param_name)
+    except DjangoValidationError as exc:
+        detail = exc.message_dict if hasattr(exc, "message_dict") else {param_name: exc.messages}
+        raise DRFValidationError(detail) from exc
+
+
+def _build_eligible_price_subquery(*, active_currency: str, store_settings: dict):
+    """Build correlated ProductPrice queryset computing DB-level final payable price.
+
+    Simple products (no variants) match active product-level pricing (`variant IS NULL`).
+    Variant products (with any variants) match only active variants with active pricing.
+    """
+    inclusive_q = (
+        ~Q(is_tax_inclusive=False)
+        if store_settings["prices_include_tax"]
+        else Q(is_tax_inclusive=True)
+    )
+    effective_rate = Coalesce(
+        "tax_rate__rate_percentage",
+        Value(store_settings["default_rate"]),
+        output_field=DecimalField(max_digits=5, decimal_places=2),
+    )
+    final_price_expr = Case(
+        When(inclusive_q, then=F("selling_price")),
+        default=Round(
+            ExpressionWrapper(
+                F("selling_price")
+                + (
+                    F("selling_price")
+                    * effective_rate
+                    / Value(Decimal("100.00"))
+                ),
+                output_field=DecimalField(max_digits=18, decimal_places=6),
+            ),
+            2,
+        ),
+        output_field=DecimalField(max_digits=12, decimal_places=2),
+    )
+
+    return (
+        ProductPrice.objects.filter(
+            product_id=OuterRef("pk"),
+            currency=active_currency,
+            is_active=True,
+        )
+        .annotate(
+            _prod_has_variants=Exists(
+                ProductVariant.objects.filter(product_id=OuterRef("product_id"))
+            ),
+            final_price=final_price_expr,
+        )
+        .filter(
+            Q(variant__isnull=False, variant__is_active=True)
+            | Q(variant__isnull=True, _prod_has_variants=False)
+        )
+    )
+
+
+# TAX RATE VIEWSET
+@extend_schema_view(
+    list=extend_schema(
+        tags=["Catalog - Tax Rates"],
+        summary="List tax rates",
+        parameters=[
+            OpenApiParameter(name="is_active", type=bool, description="Filter by active status.", required=False),
+            OpenApiParameter(name="code", type=str, description="Filter by exact tax code.", required=False),
+            OpenApiParameter(name="search", type=str, description="Search by name, code, or HSN/SAC code.", required=False),
+            OpenApiParameter(name="ordering", type=str, description="Order by rate_percentage, name, code, created_at.", required=False),
+        ],
+    ),
+    retrieve=extend_schema(tags=["Catalog - Tax Rates"], summary="Retrieve tax rate"),
+    create=extend_schema(tags=["Catalog - Tax Rates"], summary="Create tax rate"),
+    update=extend_schema(tags=["Catalog - Tax Rates"], summary="Update tax rate"),
+    partial_update=extend_schema(tags=["Catalog - Tax Rates"], summary="Partial update tax rate"),
+    destroy=extend_schema(tags=["Catalog - Tax Rates"], summary="Delete unreferenced tax rate"),
+)
+class TaxRateViewSet(viewsets.ModelViewSet):
+    """Staff RBAC-protected CRUD API for dynamic reusable TaxRates."""
+
+    queryset = TaxRate.objects.all()
+    serializer_class = TaxRateSerializer
+    permission_classes = [HasTaxRatePermission]
+    pagination_class = CatalogPagination
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["name", "code", "hsn_sac_code"]
+    ordering_fields = ["rate_percentage", "name", "code", "created_at"]
+    ordering = ["rate_percentage", "name"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        code = self.request.query_params.get("code")
+        if code:
+            qs = qs.filter(code__iexact=code.strip().lower().replace("-", "_"))
+        is_active = self.request.query_params.get("is_active")
+        if is_active is not None:
+            val = is_active.strip().lower()
+            if val in ("true", "1"):
+                qs = qs.filter(is_active=True)
+            elif val in ("false", "0"):
+                qs = qs.filter(is_active=False)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except (models.ProtectedError, models.RestrictedError):
+            return Response(
+                {
+                    "error": "tax_rate_in_use",
+                    "message": (
+                        f"Cannot delete tax rate '{instance.name}' because it is referenced "
+                        "by existing product pricing records. Deactivate it instead."
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        tags=["Catalog - Tax Rates"],
+        summary="Deactivate a tax rate safely",
+        request=None,
+        responses={200: TaxRateSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="deactivate")
+    def deactivate(self, request, pk=None):
+        instance = self.get_object()
+        if instance.is_active:
+            instance.is_active = False
+            instance.save()
+        return Response(TaxRateSerializer(instance).data, status=status.HTTP_200_OK)
+
+
 # PRODUCT VIEWSET
 @extend_schema_view(
     list=extend_schema(
         tags=["Catalog - Products"],
         summary="List products",
         description=(
-            "Retrieves a paginated list of products. "
-            "Public clients see active products only (where category and ancestors are also active). "
-            "Staff with 'catalog.product.view' see all products and can filter by is_active."
+            "Retrieves a paginated list of products including dynamic calculated pricing "
+            "and variant price ranges. Public clients see active products only; staff with "
+            "'catalog.product.view' see all products."
         ),
         parameters=[
             OpenApiParameter(name="category", type=str, description="Filter by Category UUID.", required=False),
             OpenApiParameter(name="brand", type=str, description="Filter by Brand UUID (or 'null').", required=False),
+            OpenApiParameter(name="currency", type=str, description="ISO 4217 3-letter currency code (defaults to StoreConfig.currency).", required=False),
+            OpenApiParameter(name="min_price", type=str, description="Minimum final payable price filter (inclusive).", required=False),
+            OpenApiParameter(name="max_price", type=str, description="Maximum final payable price filter (inclusive).", required=False),
             OpenApiParameter(name="is_active", type=bool, description="Filter by active status (staff only).", required=False),
             OpenApiParameter(name="is_featured", type=bool, description="Filter by featured status.", required=False),
             OpenApiParameter(name="slug", type=str, description="Filter by exact slug.", required=False),
             OpenApiParameter(name="search", type=str, description="Search by name, SKU, slug, or description.", required=False),
-            OpenApiParameter(name="ordering", type=str, description="Order by name, sku, created_at, -created_at.", required=False),
+            OpenApiParameter(name="ordering", type=str, description="Order by price, -price, name, sku, created_at, -created_at.", required=False),
         ],
     ),
     retrieve=extend_schema(
         tags=["Catalog - Products"],
         summary="Retrieve product detail",
-        description="Retrieves full product details including images and primary image.",
+        description="Retrieves full product details including pricing, variant pricing, and gallery images.",
     ),
     create=extend_schema(
         tags=["Catalog - Products"],
-        summary="Create product",
-        description="Creates a new product. Requires 'catalog.product.create' permission.",
+        summary="Create product (with optional nested pricing)",
+        description="Atomically creates a Product and optional ProductPrice. Requires 'catalog.product.create'.",
     ),
     update=extend_schema(
         tags=["Catalog - Products"],
-        summary="Update product",
-        description="Updates all product fields. Requires 'catalog.product.update' permission.",
+        summary="Update product (with optional nested pricing)",
+        description="Updates product fields and optional nested pricing. Requires 'catalog.product.update'.",
     ),
     partial_update=extend_schema(
         tags=["Catalog - Products"],
-        summary="Partial update product",
-        description="Partially updates product fields. Requires 'catalog.product.update' permission.",
+        summary="Partial update product (with optional nested pricing)",
+        description="Partially updates product fields and optional nested pricing. Requires 'catalog.product.update'.",
     ),
     destroy=extend_schema(
         tags=["Catalog - Products"],
@@ -570,15 +829,23 @@ class HasProductPermission(permissions.BasePermission):
 )
 class ProductViewSet(viewsets.ModelViewSet):
     """
-    Production-ready REST API ViewSet for Product and ProductImage management.
-    Enforces granular RBAC permissions, zero pricing/stock coupling,
-    and optimized queries with prefetching.
+    Production-ready REST API ViewSet for Product, ProductImage, and integrated Pricing.
+    Enforces granular RBAC permissions, single-currency price filtering/sorting,
+    and optimized queryset prefetching to eliminate N+1 queries.
     """
     serializer_class = ProductSerializer
     pagination_class = CatalogPagination
-    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    filter_backends = [filters.SearchFilter, CatalogProductOrderingFilter]
     search_fields = ["name", "sku", "slug", "description", "short_description"]
-    ordering_fields = ["name", "sku", "created_at"]
+    ordering_fields = [
+        "name",
+        "sku",
+        "created_at",
+        "price",
+        "final_price",
+        "min_price",
+        "max_price",
+    ]
     ordering = ["-created_at"]
 
     def get_permissions(self):
@@ -595,16 +862,43 @@ class ProductViewSet(viewsets.ModelViewSet):
             return True
         return has_permission(user, "catalog.product.view", request=self.request)
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        store_settings, active_currency = _get_request_pricing_context(self.request)
+        context["_store_pricing_settings"] = store_settings
+        context["_pricing_currency"] = active_currency
+        context["_can_view_all_products"] = self._can_view_all_products()
+        return context
+
     def get_queryset(self):
         """
-        Applies security boundaries and query filters:
-        - Public clients: restricted strictly to active products (is_active=True)
-          whose category and all ancestor categories are active, and brand is active (or null).
-        - Authorized staff with 'catalog.product.view': view all products and filter by is_active.
-        - Performance: select_related('category', 'brand') and prefetch_related('images').
+        Applies security boundaries, prefetching, price filtering/annotations, and query filters.
         """
+        if getattr(self, "swagger_fake_view", False):
+            return Product.objects.none()
+
         can_view_all = self._can_view_all_products()
-        base_qs = Product.objects.select_related("category", "brand").prefetch_related("images", "variants")
+        store_settings, active_currency = _get_request_pricing_context(self.request)
+
+        base_qs = Product.objects.select_related("category", "brand").prefetch_related(
+            "images",
+            Prefetch(
+                "catalog_prices",
+                queryset=ProductPrice.objects.filter(variant__isnull=True).select_related(
+                    "tax_rate"
+                ),
+            ),
+            Prefetch(
+                "variants",
+                queryset=ProductVariant.objects.prefetch_related(
+                    "images",
+                    Prefetch(
+                        "catalog_prices",
+                        queryset=ProductPrice.objects.select_related("tax_rate"),
+                    ),
+                ),
+            ),
+        )
 
         if can_view_all:
             qs = base_qs
@@ -623,6 +917,39 @@ class ProductViewSet(viewsets.ModelViewSet):
             ).filter(
                 Q(brand__isnull=True) | Q(brand__is_active=True)
             )
+
+        eligible_prices = _build_eligible_price_subquery(
+            active_currency=active_currency,
+            store_settings=store_settings,
+        )
+        qs = qs.annotate(
+            annotated_min_price=Subquery(
+                eligible_prices.order_by("final_price").values("final_price")[:1],
+                output_field=DecimalField(max_digits=12, decimal_places=2),
+            ),
+            annotated_max_price=Subquery(
+                eligible_prices.order_by("-final_price").values("final_price")[:1],
+                output_field=DecimalField(max_digits=12, decimal_places=2),
+            ),
+        )
+
+        min_price = _parse_optional_price_param(
+            self.request.query_params.get("min_price"), "min_price"
+        )
+        max_price = _parse_optional_price_param(
+            self.request.query_params.get("max_price"), "max_price"
+        )
+        if min_price is not None and max_price is not None and min_price > max_price:
+            raise DRFValidationError(
+                {"min_price": "min_price cannot be greater than max_price."}
+            )
+        if min_price is not None or max_price is not None:
+            bounded_prices = eligible_prices
+            if min_price is not None:
+                bounded_prices = bounded_prices.filter(final_price__gte=min_price)
+            if max_price is not None:
+                bounded_prices = bounded_prices.filter(final_price__lte=max_price)
+            qs = qs.filter(Exists(bounded_prices))
 
         # Category filter
         category_param = self.request.query_params.get("category")
@@ -695,11 +1022,11 @@ class ProductViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def perform_destroy(self, instance):
-        """Cleans up physical image files from disk upon deletion."""
-        for img in instance.images.all():
-            if img.image:
-                img.image.delete(save=False)
+        """Deletes product first (respecting RESTRICT) before removing disk image files."""
+        images_to_delete = [img.image for img in instance.images.all() if img.image]
         instance.delete()
+        for image_field in images_to_delete:
+            image_field.delete(save=False)
 
 
     # NESTED PRODUCT IMAGE ACTIONS
@@ -725,6 +1052,20 @@ class ProductViewSet(viewsets.ModelViewSet):
         serializer.save(product=product)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
+    @extend_schema(
+        tags=["Catalog - Products"],
+        summary="Update or delete a product image",
+        parameters=[
+            OpenApiParameter(
+                name="image_id",
+                type=uuid.UUID,
+                location=OpenApiParameter.PATH,
+                description="ProductImage UUID.",
+            )
+        ],
+        request=ProductImageSerializer,
+        responses={200: ProductImageSerializer, 204: None},
+    )
     @action(
         detail=True,
         methods=["patch", "delete"],
@@ -756,6 +1097,20 @@ class ProductViewSet(viewsets.ModelViewSet):
         image.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @extend_schema(
+        tags=["Catalog - Products"],
+        summary="Set primary image for a product",
+        parameters=[
+            OpenApiParameter(
+                name="image_id",
+                type=uuid.UUID,
+                location=OpenApiParameter.PATH,
+                description="ProductImage UUID.",
+            )
+        ],
+        request=None,
+        responses={200: ProductImageSerializer},
+    )
     @action(
         detail=True,
         methods=["post"],
@@ -793,17 +1148,162 @@ class ProductViewSet(viewsets.ModelViewSet):
         if request.method == "POST":
             serializer = ProductVariantSerializer(
                 data=request.data,
-                context={"request": request, "product": product},
+                context={**self.get_serializer_context(), "product": product},
             )
             serializer.is_valid(raise_exception=True)
             serializer.save(product=product)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
-        variants_qs = product.variants.prefetch_related("images").all()
+        variants_qs = product.variants.prefetch_related(
+            "images",
+            Prefetch("catalog_prices", queryset=ProductPrice.objects.select_related("tax_rate")),
+        ).all()
         if not self._can_view_all_products():
             variants_qs = variants_qs.filter(is_active=True)
-        serializer = ProductVariantSerializer(variants_qs, many=True, context={"request": request})
+        serializer = ProductVariantSerializer(
+            variants_qs, many=True, context=self.get_serializer_context()
+        )
         return Response(serializer.data)
+
+    def _handle_target_pricing(self, request, *, product: Product, variant: ProductVariant | None):
+        """Shared handler for GET/PUT/PATCH on product-level and variant-level pricing."""
+        store_settings, active_currency = _get_request_pricing_context(request)
+        can_view_all = self._can_view_all_products()
+
+        existing_qs = ProductPrice.objects.filter(
+            product=product,
+            currency=active_currency,
+        ).select_related("tax_rate")
+        if variant is not None:
+            existing_qs = existing_qs.filter(variant=variant)
+        else:
+            existing_qs = existing_qs.filter(variant__isnull=True)
+        existing_price = existing_qs.first()
+
+        if request.method == "GET":
+            include_inactive = (
+                can_view_all
+                and request.query_params.get("include_inactive", "").strip().lower()
+                in ("true", "1")
+            )
+            if existing_price is None or (not include_inactive and not existing_price.is_active):
+                return Response(
+                    {
+                        "detail": (
+                            f"No {'price' if include_inactive else 'active price'} found "
+                            f"in currency '{active_currency}'."
+                        )
+                    },
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            breakdown = serialize_product_price(
+                existing_price,
+                store_settings=store_settings,
+                include_inactive=include_inactive,
+            )
+            return Response(format_pricing_response(breakdown), status=status.HTTP_200_OK)
+
+        # PUT / PATCH upsert
+        ctx = dict(self.get_serializer_context())
+        req_curr = (
+            request.data.get("currency")
+            if isinstance(request.data, dict)
+            else None
+        )
+        if req_curr:
+            try:
+                norm_curr = validate_currency_for_store(
+                    req_curr, store_settings=store_settings
+                )
+            except DjangoValidationError as exc:
+                raise DRFValidationError(
+                    exc.message_dict if hasattr(exc, "message_dict") else {"currency": exc.messages}
+                ) from exc
+            target_qs = ProductPrice.objects.filter(
+                product=product,
+                currency=norm_curr,
+            ).select_related("tax_rate")
+            target_qs = (
+                target_qs.filter(variant=variant)
+                if variant is not None
+                else target_qs.filter(variant__isnull=True)
+            )
+            existing_for_write = target_qs.first()
+            if existing_for_write is None and existing_price is not None:
+                existing_for_write = existing_price
+        else:
+            existing_for_write = existing_price
+
+        if existing_for_write is not None:
+            ctx["existing_price"] = existing_for_write
+
+        serializer = ProductPriceWriteSerializer(data=request.data, context=ctx)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            saved = upsert_product_price(
+                product=product,
+                variant=variant,
+                mrp=data["mrp"],
+                selling_price=data["selling_price"],
+                currency=data["currency"],
+                tax_rate=data.get("tax_rate"),
+                is_tax_inclusive=data.get("is_tax_inclusive"),
+                is_active=data.get("is_active", True),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+
+        breakdown = serialize_product_price(
+            saved,
+            store_settings=store_settings,
+            include_inactive=True,
+        )
+        return Response(format_pricing_response(breakdown), status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Catalog - Products"],
+        summary="Get or set product-level pricing",
+        parameters=[
+            OpenApiParameter(name="currency", type=str, description="ISO 4217 currency code (defaults to StoreConfig.currency).", required=False),
+            OpenApiParameter(name="include_inactive", type=bool, description="Include inactive prices (staff only).", required=False),
+        ],
+        request=ProductPriceWriteSerializer,
+        responses={200: ProductPriceCalculatedSerializer},
+    )
+    @action(detail=True, methods=["get", "put", "patch"], url_path="pricing")
+    def pricing(self, request, pk=None):
+        """Retrieve or upsert product-level (variant=NULL) pricing."""
+        product = self.get_object()
+        return self._handle_target_pricing(request, product=product, variant=None)
+
+    @extend_schema(
+        tags=["Catalog - Products"],
+        summary="Get or set variant-level pricing",
+        parameters=[
+            OpenApiParameter(name="variant_id", type=uuid.UUID, location=OpenApiParameter.PATH, description="ProductVariant UUID."),
+            OpenApiParameter(name="currency", type=str, description="ISO 4217 currency code (defaults to StoreConfig.currency).", required=False),
+            OpenApiParameter(name="include_inactive", type=bool, description="Include inactive prices (staff only).", required=False),
+        ],
+        request=ProductPriceWriteSerializer,
+        responses={200: ProductPriceCalculatedSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["get", "put", "patch"],
+        url_path=r"variants/(?P<variant_id>[^/.]+)/pricing",
+    )
+    def variant_pricing(self, request, pk=None, variant_id=None):
+        """Retrieve or upsert pricing for a specific ProductVariant belonging to this Product."""
+        product = self.get_object()
+        variant_qs = ProductVariant.objects.filter(product=product)
+        if not self._can_view_all_products():
+            variant_qs = variant_qs.filter(is_active=True)
+        variant = get_object_or_404(variant_qs, id=variant_id)
+        return self._handle_target_pricing(request, product=product, variant=variant)
 
 
 
@@ -1032,8 +1532,24 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
             return True
         return has_permission(user, "catalog.product.view", request=self.request)
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        store_settings, active_currency = _get_request_pricing_context(self.request)
+        context["_store_pricing_settings"] = store_settings
+        context["_pricing_currency"] = active_currency
+        context["_can_view_all_products"] = self._can_view_all()
+        return context
+
     def get_queryset(self):
-        base_qs = ProductVariant.objects.select_related("product", "product__category").prefetch_related("images")
+        if getattr(self, "swagger_fake_view", False):
+            return ProductVariant.objects.none()
+
+        base_qs = ProductVariant.objects.select_related(
+            "product", "product__category"
+        ).prefetch_related(
+            "images",
+            Prefetch("catalog_prices", queryset=ProductPrice.objects.select_related("tax_rate")),
+        )
         if self._can_view_all():
             qs = base_qs
             is_active_param = self.request.query_params.get("is_active")

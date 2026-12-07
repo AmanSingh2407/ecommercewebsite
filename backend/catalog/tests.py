@@ -928,17 +928,51 @@ class ProductAPITestCase(APITestCase):
         self.assertEqual(names, sorted(names))
 
     def test_query_count_optimization_n_plus_one_prevention(self):
-        """Listing products with prefetched images executes minimal queries (<= 4 queries)."""
-        # Create an image for prod_active_1
+        """Listing products with integrated pricing and variants executes constant O(1) queries."""
+        # Create an image for prod_active_1 (products without variants)
         img_file = create_test_image("prod1_img.png")
         ProductImage.objects.create(product=self.prod_active_1, image=img_file, is_primary=True)
 
-        with CaptureQueriesContext(connection) as ctx:
+        with CaptureQueriesContext(connection) as ctx_base:
             response = self.public_client.get(self.list_url)
             self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-        # 1 query for categories active map, 1 for products count (pagination), 1 for products with select_related, 1 for prefetched images
-        self.assertLessEqual(len(ctx.captured_queries), 5)
+        # Bounded O(1) queries: StoreConfig, active category tree, pagination count,
+        # product SELECT, images prefetch, catalog_prices prefetch, variants prefetch.
+        self.assertLessEqual(len(ctx_base.captured_queries), 7)
+
+        # Add variant + variant image + additional products with variants and verify zero N+1 growth
+        ProductVariant.objects.create(
+            product=self.prod_active_1,
+            sku="IPHONE-15-PRO-256",
+            attributes={"storage": "256gb"},
+            is_active=True,
+        )
+        with CaptureQueriesContext(connection) as ctx_one_var:
+            resp_one_var = self.public_client.get(self.list_url)
+            self.assertEqual(resp_one_var.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(ctx_one_var.captured_queries), 9)
+
+        for idx in range(4):
+            extra_prod = Product.objects.create(
+                name=f"Scale Phone {idx}",
+                sku=f"SCALE-PHONE-{idx}",
+                category=self.child_active,
+                brand=self.brand_active,
+                is_active=True,
+            )
+            ProductVariant.objects.create(
+                product=extra_prod,
+                sku=f"SCALE-PHONE-{idx}-V1",
+                attributes={"storage": "128gb"},
+                is_active=True,
+            )
+
+        with CaptureQueriesContext(connection) as ctx_many_vars:
+            resp_many_vars = self.public_client.get(self.list_url)
+            self.assertEqual(resp_many_vars.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(len(ctx_many_vars.captured_queries), len(ctx_one_var.captured_queries))
 
 
 # ============================================================================
@@ -1742,6 +1776,603 @@ class BrandOptionalFieldsAndProductCreationFlowTestCase(APITestCase):
         self.assertEqual(res_v2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res_v1.data["combination_key"], "color_dyn:natural_titanium|storage:256gb")
         self.assertEqual(res_v2.data["combination_key"], "color_dyn:natural_titanium|storage:512gb")
+
+
+class CatalogPricingIntegrationTestCase(APITestCase):
+    """Comprehensive tests for TaxRate, ProductPrice, calculations, unified APIs, RBAC, filters, and performance."""
+
+    def setUp(self):
+        from decimal import Decimal
+        from django.contrib import admin as django_admin
+        from django.core.exceptions import ValidationError
+        from django.db import IntegrityError
+        from store.models import StoreConfig
+        from catalog.models import ProductPrice, TaxRate
+        from catalog.pricing import calculate_price_breakdown, upsert_product_price
+
+        self.Decimal = Decimal
+        self.django_admin = django_admin
+        self.ValidationError = ValidationError
+        self.IntegrityError = IntegrityError
+        self.StoreConfig = StoreConfig
+        self.ProductPrice = ProductPrice
+        self.TaxRate = TaxRate
+        self.calculate_price_breakdown = calculate_price_breakdown
+        self.upsert_product_price = upsert_product_price
+
+        self.store_config = StoreConfig.objects.create(
+            currency="INR",
+            timezone="Asia/Kolkata",
+            tax_configuration={"prices_include_tax": True, "default_rate": "0.00"},
+        )
+
+        self.regular_user = User.objects.create_user(
+            email="pricing_customer@example.com",
+            password="StrongPassword123!",
+            is_active=True,
+        )
+        self.staff_user = User.objects.create_user(
+            email="catalog_pricing_mgr@example.com",
+            password="StrongPassword123!",
+            is_active=True,
+            is_staff=True,
+        )
+        self.superuser = User.objects.create_superuser(
+            email="catalog_pricing_super@example.com",
+            password="SuperPassword123!",
+        )
+
+        for code, name, action_name in (
+            ("catalog.category.manage", "Manage Categories", "manage"),
+            ("catalog.product.view", "View Products", "view"),
+            ("catalog.product.create", "Create Products", "create"),
+            ("catalog.product.update", "Update Products", "update"),
+        ):
+            perm, _ = Permission.objects.get_or_create(
+                code=code, defaults={"name": name, "module": "catalog", "action": action_name}
+            )
+            role, _ = Role.objects.get_or_create(
+                code="catalog_pricing_manager", defaults={"name": "Catalog Pricing Manager"}
+            )
+            RolePermission.objects.get_or_create(role=role, permission=perm)
+            UserRoleAssignment.objects.get_or_create(
+                user=self.staff_user, role=role, is_active=True
+            )
+
+        self.category = Category.objects.create(
+            name="Beauty & Cosmetics", slug="beauty-cosmetics", is_active=True
+        )
+        self.brand = Brand.objects.create(
+            name="GlowBotanics", slug="glowbotanics", is_active=True
+        )
+        self.tax_gst_18 = TaxRate.objects.create(
+            name="GST 18%",
+            code="gst_18",
+            rate_percentage=Decimal("18.00"),
+            hsn_sac_code="3304",
+            is_active=True,
+        )
+        self.tax_zero = TaxRate.objects.create(
+            name="Zero Rated",
+            code="zero_rated",
+            rate_percentage=Decimal("0.00"),
+            is_active=True,
+        )
+        self.tax_inactive = TaxRate.objects.create(
+            name="Deprecated Tax",
+            code="old_tax",
+            rate_percentage=Decimal("12.00"),
+            is_active=False,
+        )
+
+        # Configure optional variant attributes for Beauty category
+        attr_vol = AttributeDefinition.objects.create(
+            name="Volume", code="volume", data_type=AttributeDefinition.DataType.TEXT
+        )
+        CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=attr_vol,
+            is_required=False,
+            is_variant_attribute=True,
+            display_order=1,
+        )
+
+    def test_pricing_calculations_inclusive_exclusive_and_zero_mrp(self):
+        # Tax-inclusive example: MRP 999, selling 799, tax 18%
+        inc = self.calculate_price_breakdown(
+            mrp=self.Decimal("999.00"),
+            selling_price=self.Decimal("799.00"),
+            tax_percentage=self.Decimal("18.00"),
+            is_tax_inclusive=True,
+            currency="INR",
+        )
+        self.assertEqual(inc["base_price"], self.Decimal("677.12"))
+        self.assertEqual(inc["tax_amount"], self.Decimal("121.88"))
+        self.assertEqual(inc["final_price"], self.Decimal("799.00"))
+        self.assertEqual(inc["discount_amount"], self.Decimal("200.00"))
+        self.assertEqual(inc["discount_percentage"], self.Decimal("20.02"))
+
+        # Tax-exclusive example: MRP 1500, selling 1000, tax 18%
+        exc = self.calculate_price_breakdown(
+            mrp=self.Decimal("1500.00"),
+            selling_price=self.Decimal("1000.00"),
+            tax_percentage=self.Decimal("18.00"),
+            is_tax_inclusive=False,
+            currency="INR",
+        )
+        self.assertEqual(exc["base_price"], self.Decimal("1000.00"))
+        self.assertEqual(exc["tax_amount"], self.Decimal("180.00"))
+        self.assertEqual(exc["final_price"], self.Decimal("1180.00"))
+        self.assertEqual(exc["discount_amount"], self.Decimal("320.00"))
+        self.assertEqual(exc["discount_percentage"], self.Decimal("21.33"))
+
+        # Zero MRP safety (no division by zero)
+        zero_res = self.calculate_price_breakdown(
+            mrp=self.Decimal("0.00"),
+            selling_price=self.Decimal("0.00"),
+            tax_percentage=self.Decimal("18.00"),
+            is_tax_inclusive=True,
+            currency="INR",
+        )
+        self.assertEqual(zero_res["discount_amount"], self.Decimal("0.00"))
+        self.assertEqual(zero_res["discount_percentage"], self.Decimal("0.00"))
+
+    def test_model_constraints_and_validations(self):
+        simple = Product.objects.create(
+            name="Vitamin C Serum",
+            sku="VITC-001",
+            category=self.category,
+            brand=self.brand,
+        )
+        other_product = Product.objects.create(
+            name="Night Cream",
+            sku="NGT-001",
+            category=self.category,
+        )
+        other_variant = ProductVariant.objects.create(
+            product=other_product,
+            sku="NGT-50ML",
+            attributes={"volume": "50ml"},
+        )
+
+        # Invalid currency, 0-decimal currency (JPY), and NaN/negative/excess MRP rejected
+        for bad_kwargs in (
+            {"currency": "XYZ", "mrp": self.Decimal("100.00"), "selling_price": self.Decimal("90.00")},
+            {"currency": "JPY", "mrp": self.Decimal("1000.00"), "selling_price": self.Decimal("900.00")},
+            {"currency": "KWD", "mrp": self.Decimal("100.00"), "selling_price": self.Decimal("90.00")},
+            {"currency": "INR", "mrp": self.Decimal("-10.00"), "selling_price": self.Decimal("0.00")},
+            {"currency": "INR", "mrp": self.Decimal("100.00"), "selling_price": self.Decimal("120.00")},
+            {"currency": "INR", "mrp": self.Decimal("NaN"), "selling_price": self.Decimal("50.00")},
+            {"currency": "INR", "mrp": self.Decimal("100.00"), "selling_price": self.Decimal("Infinity")},
+        ):
+            with self.assertRaises(self.ValidationError):
+                self.ProductPrice(product=simple, **bad_kwargs).full_clean()
+
+        # Tax-exclusive final price > MRP rejected
+        with self.assertRaises(self.ValidationError):
+            self.ProductPrice(
+                product=simple,
+                currency="INR",
+                mrp=self.Decimal("1000.00"),
+                selling_price=self.Decimal("900.00"),
+                tax_rate=self.tax_gst_18,
+                is_tax_inclusive=False,
+            ).full_clean()
+
+        # Mismatched variant ownership rejected
+        with self.assertRaises(self.ValidationError):
+            self.ProductPrice(
+                product=simple,
+                variant=other_variant,
+                currency="INR",
+                mrp=self.Decimal("500.00"),
+                selling_price=self.Decimal("400.00"),
+            ).full_clean()
+
+        # Inactive TaxRate blocked on new assignment
+        with self.assertRaises(self.ValidationError):
+            self.ProductPrice(
+                product=simple,
+                currency="INR",
+                mrp=self.Decimal("500.00"),
+                selling_price=self.Decimal("400.00"),
+                tax_rate=self.tax_inactive,
+            ).full_clean()
+
+        # Duplicate product-level and variant-level pricing blocked
+        price_obj = self.ProductPrice.objects.create(
+            product=simple,
+            currency="usd",
+            mrp=self.Decimal("20.00"),
+            selling_price=self.Decimal("15.00"),
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+        )
+        self.assertEqual(price_obj.currency, "USD")
+        with self.assertRaises(self.ValidationError):
+            self.ProductPrice.objects.create(
+                product=simple,
+                currency="USD",
+                mrp=self.Decimal("25.00"),
+                selling_price=self.Decimal("20.00"),
+            )
+
+        # Deactivating tax_rate handles existing assignment safely
+        self.tax_gst_18.is_active = False
+        self.tax_gst_18.save()
+        price_obj.selling_price = self.Decimal("14.00")
+        price_obj.save()
+
+    def test_store_currency_default_and_allowed_currencies_policy(self):
+        self.store_config.currency = "USD"
+        self.store_config.tax_configuration = {
+            "prices_include_tax": True,
+            "allowed_currencies": ["USD", "EUR"],
+        }
+        self.store_config.save()
+
+        self.client.force_authenticate(user=self.staff_user)
+        prod_url = reverse("product-list")
+        resp_ok = self.client.post(
+            prod_url,
+            {
+                "name": "Face Cleanser USD",
+                "sku": "CLN-USD-1",
+                "category": str(self.category.pk),
+                "pricing": {
+                    "mrp": "50.00",
+                    "selling_price": "40.00",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(resp_ok.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp_ok.data["pricing"]["currency"], "USD")
+        self.assertTrue(resp_ok.data["is_purchasable"])
+
+        # Disallowed currency rejected
+        prod_id = resp_ok.data["id"]
+        pricing_url = reverse("product-pricing", kwargs={"pk": prod_id})
+        resp_disallowed = self.client.put(
+            pricing_url,
+            {"currency": "INR", "mrp": "999.00", "selling_price": "799.00"},
+            format="json",
+        )
+        self.assertEqual(resp_disallowed.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_combined_product_creation_and_atomic_rollback(self):
+        self.client.force_authenticate(user=self.staff_user)
+        prod_url = reverse("product-list")
+
+        # Invalid nested pricing rolls back product creation completely
+        initial_count = Product.objects.count()
+        bad_payload = {
+            "name": "Rollback Cream",
+            "sku": "RB-CRM-001",
+            "category": str(self.category.pk),
+            "pricing": {
+                "currency": "INR",
+                "mrp": "500.00",
+                "selling_price": "650.00",
+                "tax_rate": str(self.tax_gst_18.pk),
+                "is_tax_inclusive": True,
+            },
+        }
+        resp_fail = self.client.post(prod_url, bad_payload, format="json")
+        self.assertEqual(resp_fail.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Product.objects.count(), initial_count)
+
+        # Valid combined creation
+        good_payload = {
+            "name": "Premium Face Cream",
+            "sku": "CRM-001",
+            "category": str(self.category.pk),
+            "brand": str(self.brand.pk),
+            "attributes": {},
+            "pricing": {
+                "currency": "INR",
+                "mrp": "999.00",
+                "selling_price": "799.00",
+                "tax_rate": str(self.tax_gst_18.pk),
+                "is_tax_inclusive": True,
+            },
+        }
+        resp_ok = self.client.post(prod_url, good_payload, format="json")
+        self.assertEqual(resp_ok.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp_ok.data["pricing"]["base_price"], "677.12")
+        self.assertEqual(resp_ok.data["pricing"]["tax_amount"], "121.88")
+        self.assertEqual(resp_ok.data["pricing"]["discount_percentage"], "20.02")
+
+        # Product without pricing -> not purchasable
+        unpriced = self.client.post(
+            prod_url,
+            {
+                "name": "Draft Serum",
+                "sku": "DRAFT-SERUM-1",
+                "category": str(self.category.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(unpriced.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(unpriced.data["pricing"])
+        self.assertFalse(unpriced.data["is_purchasable"])
+
+    def test_variant_pricing_and_no_parent_fallback(self):
+        self.client.force_authenticate(user=self.staff_user)
+        prod = Product.objects.create(
+            name="Hydrating Toner",
+            sku="TONER-001",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        self.upsert_product_price(
+            product=prod,
+            mrp=self.Decimal("999.00"),
+            selling_price=self.Decimal("899.00"),
+            currency="INR",
+            is_tax_inclusive=True,
+        )
+        var_url = reverse("product-variants", kwargs={"pk": prod.pk})
+        v1 = self.client.post(
+            var_url,
+            {
+                "sku": "TONER-50ML",
+                "attributes": {"volume": "50ml"},
+                "pricing": {
+                    "currency": "INR",
+                    "mrp": "499.00",
+                    "selling_price": "399.00",
+                    "tax_rate": str(self.tax_gst_18.pk),
+                    "is_tax_inclusive": True,
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(v1.status_code, status.HTTP_201_CREATED)
+        v2 = self.client.post(
+            var_url,
+            {
+                "sku": "TONER-200ML",
+                "attributes": {"volume": "200ml"},
+            },
+            format="json",
+        )
+        self.assertEqual(v2.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(v2.data["pricing"])
+        self.assertFalse(v2.data["is_purchasable"])
+
+        # Public variant pricing lookup for unpriced v2 returns 404 (no fallback to parent)
+        self.client.force_authenticate(user=None)
+        v2_pricing_url = reverse(
+            "product-variant-pricing",
+            kwargs={"pk": prod.pk, "variant_id": v2.data["id"]},
+        )
+        self.assertEqual(self.client.get(v2_pricing_url).status_code, status.HTTP_404_NOT_FOUND)
+
+        # Price range across active priced variants only
+        detail_url = reverse("product-detail", kwargs={"pk": prod.pk})
+        detail = self.client.get(detail_url)
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail.data["price_range"]["min_price"], "399.00")
+        self.assertEqual(detail.data["price_range"]["max_price"], "399.00")
+
+    def test_nested_and_standalone_variant_creation_guards(self):
+        """Verify nested URL product binding, conflict rejection, duplicate blocking, and standalone creation."""
+        self.client.force_authenticate(user=self.staff_user)
+        prod_a = Product.objects.create(
+            name="Mist A",
+            sku="MIST-A-001",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        prod_b = Product.objects.create(
+            name="Mist B",
+            sku="MIST-B-001",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        nested_url = reverse("product-variants", kwargs={"pk": prod_a.pk})
+        standalone_url = reverse("variant-list")
+
+        # 1. Nested creation without product in body resolves parent from URL cleanly
+        ok_nested = self.client.post(
+            nested_url,
+            {
+                "sku": "MIST-A-100ML",
+                "attributes": {"volume": "100ml"},
+                "pricing": {
+                    "currency": "INR",
+                    "mrp": "699.00",
+                    "selling_price": "599.00",
+                    "tax_rate": str(self.tax_gst_18.pk),
+                    "is_tax_inclusive": True,
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(ok_nested.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(str(ok_nested.data["product"]), str(prod_a.pk))
+        self.assertTrue(ok_nested.data["is_purchasable"])
+        self.assertEqual(ok_nested.data["pricing"]["final_price"], "599.00")
+
+        # 2. Nested creation with conflicting parent product ID in payload rejected (400)
+        conflict_nested = self.client.post(
+            nested_url,
+            {
+                "product": str(prod_b.pk),
+                "sku": "MIST-A-CONFLICT",
+                "attributes": {"volume": "150ml"},
+            },
+            format="json",
+        )
+        self.assertEqual(conflict_nested.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("product", conflict_nested.data)
+
+        # 3. Duplicate attribute combination for same product rejected (400)
+        dup_nested = self.client.post(
+            nested_url,
+            {
+                "sku": "MIST-A-100ML-DUP",
+                "attributes": {"volume": "100ml"},
+            },
+            format="json",
+        )
+        self.assertEqual(dup_nested.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Standalone creation without product rejected (400), with product + pricing succeeds (201)
+        missing_prod_standalone = self.client.post(
+            standalone_url,
+            {
+                "sku": "MIST-B-NO-PROD",
+                "attributes": {"volume": "50ml"},
+            },
+            format="json",
+        )
+        self.assertEqual(missing_prod_standalone.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("product", missing_prod_standalone.data)
+
+        ok_standalone = self.client.post(
+            standalone_url,
+            {
+                "product": str(prod_b.pk),
+                "sku": "MIST-B-50ML",
+                "attributes": {"volume": "50ml"},
+                "pricing": {
+                    "currency": "INR",
+                    "mrp": "350.00",
+                    "selling_price": "299.00",
+                    "tax_rate": str(self.tax_gst_18.pk),
+                    "is_tax_inclusive": True,
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(ok_standalone.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(str(ok_standalone.data["product"]), str(prod_b.pk))
+        self.assertTrue(ok_standalone.data["is_purchasable"])
+        self.assertEqual(ok_standalone.data["pricing"]["final_price"], "299.00")
+
+    def test_tax_rate_and_product_pricing_rbac_and_public_visibility(self):
+        tax_list_url = reverse("tax-rate-list")
+        tax_detail_url = reverse("tax-rate-detail", kwargs={"pk": self.tax_gst_18.pk})
+
+        # Unauthenticated & regular customer cannot read or mutate TaxRates
+        self.assertEqual(self.client.get(tax_list_url).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.force_authenticate(user=self.regular_user)
+        self.assertEqual(self.client.get(tax_list_url).status_code, status.HTTP_403_FORBIDDEN)
+
+        # Staff can manage TaxRates and DELETE blocked with 409 when referenced
+        self.client.force_authenticate(user=self.staff_user)
+        prod = Product.objects.create(
+            name="Protected Tax Cream",
+            sku="PROT-TAX-1",
+            category=self.category,
+        )
+        self.upsert_product_price(
+            product=prod,
+            mrp=self.Decimal("100.00"),
+            selling_price=self.Decimal("80.00"),
+            currency="INR",
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+        )
+        self.assertEqual(self.client.delete(tax_detail_url).status_code, status.HTTP_409_CONFLICT)
+
+        # Inactive price hidden from public, visible with include_inactive=true to staff
+        self.upsert_product_price(
+            product=prod,
+            mrp=self.Decimal("100.00"),
+            selling_price=self.Decimal("80.00"),
+            currency="INR",
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+            is_active=False,
+        )
+        pricing_url = reverse("product-pricing", kwargs={"pk": prod.pk})
+        self.assertEqual(
+            self.client.get(pricing_url, {"include_inactive": "true"}).status_code,
+            status.HTTP_200_OK,
+        )
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(pricing_url).status_code, status.HTTP_404_NOT_FOUND)
+        prod_detail = self.client.get(reverse("product-detail", kwargs={"pk": prod.pk}))
+        self.assertIsNone(prod_detail.data["pricing"])
+        self.assertFalse(prod_detail.data["is_purchasable"])
+
+    def test_price_filtering_same_variant_and_ordering_and_query_count(self):
+        # Product A: simple product final price 500
+        p_low = Product.objects.create(name="Budget Lip Balm", sku="LIP-500", category=self.category)
+        self.upsert_product_price(
+            product=p_low,
+            mrp=self.Decimal("600.00"),
+            selling_price=self.Decimal("500.00"),
+            currency="INR",
+            is_tax_inclusive=True,
+        )
+
+        # Product B: variant product with variant1 = 200 and variant2 = 1500
+        # Filter min_price=400&max_price=1000 MUST NOT match Product B (neither variant is in [400, 1000])
+        p_split = Product.objects.create(name="Split Range Kit", sku="KIT-SPLIT", category=self.category)
+        v_cheap = ProductVariant.objects.create(
+            product=p_split, sku="KIT-MINI", attributes={"volume": "10ml"}, is_active=True
+        )
+        v_expensive = ProductVariant.objects.create(
+            product=p_split, sku="KIT-JUMBO", attributes={"volume": "500ml"}, is_active=True
+        )
+        self.upsert_product_price(
+            product=p_split,
+            variant=v_cheap,
+            mrp=self.Decimal("250.00"),
+            selling_price=self.Decimal("200.00"),
+            currency="INR",
+            is_tax_inclusive=True,
+        )
+        self.upsert_product_price(
+            product=p_split,
+            variant=v_expensive,
+            mrp=self.Decimal("1800.00"),
+            selling_price=self.Decimal("1500.00"),
+            currency="INR",
+            is_tax_inclusive=True,
+        )
+
+        list_url = reverse("product-list")
+        filtered = self.client.get(
+            list_url, {"currency": "INR", "min_price": "400", "max_price": "1000"}
+        )
+        self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+        returned_skus = [item["sku"] for item in filtered.data["results"]]
+        self.assertEqual(returned_skus, ["LIP-500"])
+
+        # Ordering low to high & high to low
+        asc = self.client.get(list_url, {"currency": "INR", "ordering": "price"})
+        self.assertEqual([item["sku"] for item in asc.data["results"]], ["KIT-SPLIT", "LIP-500"])
+        desc = self.client.get(list_url, {"currency": "INR", "ordering": "-price"})
+        self.assertEqual([item["sku"] for item in desc.data["results"]], ["KIT-SPLIT", "LIP-500"])
+
+        # Constant query count regardless of number of products (zero N+1)
+        for i in range(6):
+            p = Product.objects.create(name=f"Batch {i}", sku=f"BATCH-{i}", category=self.category)
+            self.upsert_product_price(
+                product=p,
+                mrp=self.Decimal("100.00"),
+                selling_price=self.Decimal("90.00"),
+                currency="INR",
+                is_tax_inclusive=True,
+            )
+
+        with CaptureQueriesContext(connection) as queries:
+            resp_list = self.client.get(list_url, {"currency": "INR"})
+        self.assertEqual(resp_list.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(queries), 12)
+
+    def test_admin_registration_for_taxrate_and_productprice(self):
+        self.assertIn(self.TaxRate, self.django_admin.site._registry)
+        self.assertIn(self.ProductPrice, self.django_admin.site._registry)
+
 
 
 

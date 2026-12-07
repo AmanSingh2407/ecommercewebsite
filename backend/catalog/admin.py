@@ -10,22 +10,29 @@ Provides production-ready administration interfaces for:
 4. ProductImageAdmin (gallery image management, primary image tagging)
 
 Architectural Rules:
-- Decoupled from pricing and inventory (no price or stock fields in ProductAdmin).
+- Integrated simplified Catalog pricing (TaxRate & ProductPrice) without inventory coupling.
 - Query optimization: select_related() on all ForeignKeys to eliminate N+1 queries.
-- Search-indexed autocomplete on parent, category, brand, and product relationships.
+- Search-indexed autocomplete on parent, category, brand, product, variant, and tax_rate relationships.
 """
 
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.db import models
 
 from .models import (
-    Brand,
-    Category,
-    Product,
-    ProductImage,
     AttributeDefinition,
     AttributeOption,
+    Brand,
+    Category,
     CategoryAttribute,
+    Product,
+    ProductImage,
+    ProductPrice,
     ProductVariant,
+    TaxRate,
+)
+from .pricing import (
+    calculate_price_breakdown,
+    resolve_effective_tax_and_inclusivity,
 )
 
 # ============================================================================
@@ -60,6 +67,22 @@ class ProductVariantInline(admin.TabularInline):
     fields = ["sku", "attributes", "combination_key", "is_active", "display_order"]
     readonly_fields = ["combination_key"]
     ordering = ["display_order", "sku"]
+
+
+class ProductPriceInline(admin.TabularInline):
+    model = ProductPrice
+    extra = 0
+    fields = [
+        "variant",
+        "currency",
+        "mrp",
+        "selling_price",
+        "tax_rate",
+        "is_tax_inclusive",
+        "is_active",
+    ]
+    autocomplete_fields = ["variant", "tax_rate"]
+    ordering = ["currency", "-created_at"]
 
 
 class ProductImageInline(admin.TabularInline):
@@ -162,7 +185,7 @@ class ProductAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
     autocomplete_fields = ["category", "brand"]
     readonly_fields = ["id", "created_at", "updated_at"]
-    inlines = [ProductImageInline, ProductVariantInline]
+    inlines = [ProductImageInline, ProductVariantInline, ProductPriceInline]
 
     fieldsets = [
         (
@@ -301,3 +324,77 @@ class ProductVariantAdmin(admin.ModelAdmin):
     list_editable = ["is_active", "display_order"]
     autocomplete_fields = ["product"]
     readonly_fields = ["id", "combination_key", "created_at", "updated_at"]
+
+
+# ============================================================================
+# 9. TAX RATE ADMIN
+# ============================================================================
+
+
+@admin.register(TaxRate)
+class TaxRateAdmin(admin.ModelAdmin):
+    """Administration interface for reusable dynamic tax rates."""
+
+    list_display = ["name", "code", "rate_percentage", "hsn_sac_code", "is_active", "updated_at"]
+    search_fields = ["name", "code", "hsn_sac_code"]
+    list_filter = ["is_active", "rate_percentage"]
+    list_editable = ["is_active"]
+    prepopulated_fields = {"code": ("name",)}
+    readonly_fields = ["id", "created_at", "updated_at"]
+
+    def delete_model(self, request, obj):
+        try:
+            super().delete_model(request, obj)
+        except (models.ProtectedError, models.RestrictedError):
+            self.message_user(
+                request,
+                f"Cannot delete TaxRate '{obj.name}' because it is referenced by ProductPrice records.",
+                level=messages.ERROR,
+            )
+
+
+# ============================================================================
+# 10. PRODUCT PRICE ADMIN
+# ============================================================================
+
+
+@admin.register(ProductPrice)
+class ProductPriceAdmin(admin.ModelAdmin):
+    """Administration interface for product-level and variant-level pricing."""
+
+    list_display = [
+        "id",
+        "product",
+        "variant",
+        "currency",
+        "mrp",
+        "selling_price",
+        "display_final_price",
+        "tax_rate",
+        "is_tax_inclusive",
+        "is_active",
+        "updated_at",
+    ]
+    search_fields = ["product__name", "product__sku", "variant__sku", "currency"]
+    list_filter = ["is_active", "currency", "is_tax_inclusive", "tax_rate"]
+    list_editable = ["is_active"]
+    autocomplete_fields = ["product", "variant", "tax_rate"]
+    readonly_fields = ["id", "display_final_price", "created_at", "updated_at"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("product", "variant", "tax_rate")
+
+    @admin.display(description="Final Payable Price")
+    def display_final_price(self, obj: ProductPrice) -> str:
+        rate, inclusive = resolve_effective_tax_and_inclusivity(
+            tax_rate=obj.tax_rate if obj.tax_rate_id else None,
+            is_tax_inclusive=obj.is_tax_inclusive,
+        )
+        breakdown = calculate_price_breakdown(
+            mrp=obj.mrp,
+            selling_price=obj.selling_price,
+            tax_percentage=rate,
+            is_tax_inclusive=inclusive,
+            currency=obj.currency,
+        )
+        return f"{obj.currency} {breakdown['final_price']:.2f}"
