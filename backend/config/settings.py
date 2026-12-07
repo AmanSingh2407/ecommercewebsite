@@ -42,7 +42,6 @@ INSTALLED_APPS = [
 
     # Catalog & Supply Chain
     "catalog",
-    "pricing",
     "inventory",
     "warehouses",
     "vendors",
@@ -272,4 +271,8 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API documentation for the MindManthan Universal E-Commerce Backend.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "UserAccountStatusEnum": "accounts.models.USER_ACCOUNT_STATUS_CHOICES",
+        "TenantStatusEnum": "tenants.models.TENANT_STATUS_CHOICES",
+    },
 }

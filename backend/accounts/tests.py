@@ -1,11 +1,13 @@
 import django
 django.setup()
 import json
+import re
 from unittest.mock import MagicMock, patch
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.core.signing import TimestampSigner
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIRequestFactory
@@ -682,6 +684,10 @@ class GoogleAndTwoStepViewsTestCase(SimpleTestCase):
         self.assertIn(LoginOTPChallengeRateThrottle, LoginOTPResendView.throttle_classes)
 
 
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEBUG=False,
+)
 class RegistrationEmailOTPTestCase(SimpleTestCase):
     """
     Comprehensive tests for Customer Registration Mandatory Email OTP Verification.
@@ -689,9 +695,17 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
 
     def setUp(self):
         cache.clear()
+        mail.outbox.clear()
 
     def tearDown(self):
         cache.clear()
+        mail.outbox.clear()
+
+    def _extract_otp_from_outbox(self) -> str:
+        self.assertGreaterEqual(len(mail.outbox), 1)
+        match = re.search(r"\b(\d{6})\b", mail.outbox[-1].body)
+        self.assertIsNotNone(match, "Expected 6-digit OTP code in email body.")
+        return match.group(1)
 
     @patch("django.db.models.query.QuerySet.exists", return_value=False)
     def test_registration_creates_inactive_unverified_account(self, mock_exists):
@@ -749,27 +763,26 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
 
     def test_send_email_verification_otp_success(self):
         user = User(id=101, email="otpuser@example.com", first_name="OTPUser", email_verified=False)
-        with patch("accounts.services.send_mail") as mock_mail:
-            mock_mail.return_value = 1
-            res = EmailVerificationService.send_verification_otp(user)
-            self.assertTrue(res["delivered"])
-            self.assertIn("dev_otp", res)
-            self.assertEqual(len(res["dev_otp"]), 6)
-            mock_mail.assert_called_once()
+        res = EmailVerificationService.send_verification_otp(user)
+        self.assertTrue(res["delivered"])
+        self.assertNotIn("dev_otp", res)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["otpuser@example.com"])
+        otp_code = self._extract_otp_from_outbox()
+        self.assertEqual(len(otp_code), 6)
 
     def test_send_email_verification_otp_cooldown_enforced(self):
         user = User(id=102, email="cooldown@example.com", email_verified=False)
-        with patch("accounts.services.send_mail"):
+        EmailVerificationService.send_verification_otp(user)
+        with self.assertRaises(ValidationError) as ctx:
             EmailVerificationService.send_verification_otp(user)
-            with self.assertRaises(ValidationError) as ctx:
-                EmailVerificationService.send_verification_otp(user)
-            self.assertIn("Please wait", str(ctx.exception))
+        self.assertIn("Please wait", str(ctx.exception))
 
     def test_verify_email_otp_success_activates_account(self):
         user = User(id=103, email="verify@example.com", email_verified=False, is_active=False, status=User.AccountStatus.INACTIVE)
-        with patch("accounts.services.send_mail"):
-            res = EmailVerificationService.send_verification_otp(user)
-            otp_code = res["dev_otp"]
+        res = EmailVerificationService.send_verification_otp(user)
+        self.assertNotIn("dev_otp", res)
+        otp_code = self._extract_otp_from_outbox()
 
         with patch("accounts.services.User.objects.filter") as mock_filter, \
              patch.object(user, "save") as mock_save:
@@ -782,8 +795,7 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
 
     def test_verify_email_otp_wrong_code_decrements_attempts(self):
         user = User(id=104, email="wrong@example.com", email_verified=False)
-        with patch("accounts.services.send_mail"):
-            EmailVerificationService.send_verification_otp(user)
+        EmailVerificationService.send_verification_otp(user)
 
         with patch("accounts.services.User.objects.filter") as mock_filter:
             mock_filter.return_value.first.return_value = user
@@ -793,8 +805,7 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
 
     def test_verify_email_otp_max_attempts_exceeded_purges_cache(self):
         user = User(id=105, email="maxattempts@example.com", email_verified=False)
-        with patch("accounts.services.send_mail"):
-            EmailVerificationService.send_verification_otp(user)
+        EmailVerificationService.send_verification_otp(user)
 
         with patch("accounts.services.User.objects.filter") as mock_filter:
             mock_filter.return_value.first.return_value = user
@@ -810,9 +821,9 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
 
     def test_reused_email_otp_rejected(self):
         user = User(id=106, email="reuse@example.com", email_verified=False, is_active=False)
-        with patch("accounts.services.send_mail"):
-            res = EmailVerificationService.send_verification_otp(user)
-            otp_code = res["dev_otp"]
+        res = EmailVerificationService.send_verification_otp(user)
+        self.assertNotIn("dev_otp", res)
+        otp_code = self._extract_otp_from_outbox()
 
         with patch("accounts.services.User.objects.filter") as mock_filter, \
              patch.object(user, "save"):

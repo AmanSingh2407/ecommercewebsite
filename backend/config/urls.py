@@ -71,7 +71,6 @@ urlpatterns = [
     path("api/v1/accounts/", include("accounts.urls")),
     path("api/v1/authorization/", include("authorization.urls")),
     path("api/v1/catalog/", include("catalog.urls")),
-    path("api/v1/pricing/", include("pricing.urls")),
     path("api/v1/inventory/", include("inventory.urls")),
     path("api/v1/warehouses/", include("warehouses.urls")),
     path("api/v1/vendors/", include("vendors.urls")),

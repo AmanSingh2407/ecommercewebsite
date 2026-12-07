@@ -273,3 +273,6 @@ class Address(models.Model):
 
     def __str__(self):
         return f"{self.full_name} - {self.city}"
+
+
+USER_ACCOUNT_STATUS_CHOICES = User.AccountStatus.choices
