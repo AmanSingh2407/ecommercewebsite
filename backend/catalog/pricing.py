@@ -19,9 +19,10 @@ Monetary Rounding Policy:
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import hashlib
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 
 from catalog.models import (
     Product,
@@ -37,6 +38,45 @@ CENT_QUANT = Decimal("0.01")
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100.00")
 ONE = Decimal("1.00")
+
+# Signed 32-bit PostgreSQL advisory lock namespace ("MMPR" -> MindManthan Pricing)
+PRICING_ADVISORY_NAMESPACE = 1296912466
+STORE_CONFIG_LOCK_OBJID = 0
+
+
+def _tax_rate_lock_objid(tax_rate_id) -> int:
+    """Map a TaxRate UUID deterministically to a positive 31-bit integer (1..2^31-1)."""
+    digest = hashlib.blake2b(str(tax_rate_id).encode("utf-8"), digest_size=4).digest()
+    raw_int = int.from_bytes(digest, "big") & 0x7FFFFFFF
+    return raw_int or 1
+
+
+def acquire_store_config_lock(*, exclusive: bool = False) -> None:
+    """Acquire PostgreSQL transaction-level advisory lock for StoreConfig pricing policy.
+
+    Serializes StoreConfig initial creation and updates (exclusive mode) against all
+    TaxRate and ProductPrice writes (shared mode), even when zero StoreConfig rows exist.
+    """
+    if connection.vendor != "postgresql":
+        return
+    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT {fn}(%s, %s)",
+            [PRICING_ADVISORY_NAMESPACE, STORE_CONFIG_LOCK_OBJID],
+        )
+
+
+def acquire_tax_rate_lock(tax_rate_id, *, exclusive: bool = False) -> None:
+    """Acquire PostgreSQL transaction-level advisory lock for a specific TaxRate ID."""
+    if tax_rate_id is None or connection.vendor != "postgresql":
+        return
+    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT {fn}(%s, %s)",
+            [PRICING_ADVISORY_NAMESPACE, _tax_rate_lock_objid(tax_rate_id)],
+        )
 
 
 def quantize_money(amount: Decimal) -> Decimal:
@@ -62,34 +102,19 @@ def to_finite_decimal(value, field_name: str) -> Decimal:
     return quantize_money(dec)
 
 
-def get_store_pricing_settings() -> dict:
-    """Read StoreConfig default currency, allowed currencies policy, and tax defaults."""
-    configs = list(StoreConfig.objects.only("currency", "tax_configuration")[:2])
-    if len(configs) > 1:
-        raise ValidationError(
-            "Multiple StoreConfig rows found; expected a single store configuration."
-        )
-
-    if not configs:
-        return {
-            "currency": "INR",
-            "allowed_currencies": None,
-            "prices_include_tax": False,
-            "default_rate": ZERO,
-        }
-
-    config = configs[0]
-    store_currency = validate_iso_4217_currency(config.currency or "INR")
-    tax_cfg = config.tax_configuration or {}
+def parse_store_pricing_settings(currency: str | None, tax_configuration: dict | None) -> dict:
+    """Parse and validate StoreConfig currency and tax_configuration without querying DB."""
+    store_currency = validate_iso_4217_currency(currency or "INR")
+    tax_cfg = tax_configuration or {}
     if not isinstance(tax_cfg, dict):
-        raise ValidationError("StoreConfig.tax_configuration must be a JSON object.")
+        raise ValidationError({"tax_configuration": "StoreConfig.tax_configuration must be a JSON object."})
 
     prices_include_tax = tax_cfg.get(
         "prices_include_tax",
         tax_cfg.get("include_tax", False),
     )
     if not isinstance(prices_include_tax, bool):
-        raise ValidationError("StoreConfig 'prices_include_tax' must be a boolean.")
+        raise ValidationError({"tax_configuration": "StoreConfig 'prices_include_tax' must be a boolean."})
 
     raw_rate = tax_cfg.get("default_rate", tax_cfg.get("default_tax_rate"))
     if raw_rate is None or raw_rate == "":
@@ -97,14 +122,14 @@ def get_store_pricing_settings() -> dict:
     else:
         default_rate = to_finite_decimal(raw_rate, "default_rate")
         if default_rate > HUNDRED:
-            raise ValidationError("StoreConfig default tax rate must be between 0 and 100.")
+            raise ValidationError({"tax_configuration": "StoreConfig default tax rate must be between 0 and 100."})
 
     allowed_currencies = None
     raw_allowed = tax_cfg.get("allowed_currencies")
     if raw_allowed is not None:
         if not isinstance(raw_allowed, list) or not raw_allowed:
             raise ValidationError(
-                "StoreConfig 'allowed_currencies' must be a non-empty list of ISO 4217 codes."
+                {"tax_configuration": "StoreConfig 'allowed_currencies' must be a non-empty list of ISO 4217 codes."}
             )
         normalized_allowed = frozenset(validate_iso_4217_currency(c) for c in raw_allowed)
         allowed_currencies = normalized_allowed | {store_currency}
@@ -115,6 +140,21 @@ def get_store_pricing_settings() -> dict:
         "prices_include_tax": prices_include_tax,
         "default_rate": default_rate,
     }
+
+
+def get_store_pricing_settings() -> dict:
+    """Read StoreConfig default currency, allowed currencies policy, and tax defaults."""
+    configs = list(StoreConfig.objects.only("currency", "tax_configuration")[:2])
+    if len(configs) > 1:
+        raise ValidationError(
+            "Multiple StoreConfig rows found; expected a single store configuration."
+        )
+
+    if not configs:
+        return parse_store_pricing_settings("INR", {})
+
+    config = configs[0]
+    return parse_store_pricing_settings(config.currency, config.tax_configuration)
 
 
 def validate_currency_for_store(
@@ -217,6 +257,98 @@ def calculate_price_breakdown(
     }
 
 
+def validate_price_within_mrp(
+    *,
+    mrp: Decimal,
+    selling_price: Decimal,
+    tax_rate: TaxRate | None = None,
+    is_tax_inclusive: bool | None = None,
+    currency: str | None = None,
+    store_settings: dict | None = None,
+    field_name: str = "selling_price",
+) -> dict:
+    """Compute breakdown via the authoritative service and verify final_price <= MRP."""
+    settings_dict = store_settings if store_settings is not None else get_store_pricing_settings()
+    eff_rate, eff_inclusive = resolve_effective_tax_and_inclusivity(
+        tax_rate=tax_rate,
+        is_tax_inclusive=is_tax_inclusive,
+        store_settings=settings_dict,
+    )
+    breakdown = calculate_price_breakdown(
+        mrp=mrp,
+        selling_price=selling_price,
+        tax_percentage=eff_rate,
+        is_tax_inclusive=eff_inclusive,
+        currency=currency or settings_dict["currency"],
+    )
+    if breakdown["final_price"] > breakdown["mrp"]:
+        raise ValidationError(
+            {
+                field_name: (
+                    f"Final tax-inclusive price ({breakdown['final_price']}) "
+                    f"cannot exceed MRP ({breakdown['mrp']})."
+                )
+            }
+        )
+    return breakdown
+
+
+def validate_active_prices_for_tax_or_store_change(
+    *,
+    tax_rate: TaxRate | None = None,
+    store_settings: dict | None = None,
+    lock: bool = False,
+) -> None:
+    """Validate that active ProductPrice records remain within MRP and allowed currencies.
+
+    Called when updating a TaxRate or StoreConfig so global/tax updates cannot
+    push existing active prices above their MRP ceiling or violate currency policy.
+    """
+    qs = ProductPrice.objects.filter(is_active=True).order_by("pk")
+    if tax_rate is not None:
+        qs = qs.filter(tax_rate_id=tax_rate.pk)
+    if lock:
+        qs = qs.select_for_update(of=("self",))
+    qs = qs.select_related("tax_rate")
+
+    resolved_settings = store_settings if store_settings is not None else get_store_pricing_settings()
+    allowed = resolved_settings.get("allowed_currencies")
+
+    for price_obj in qs:
+        if tax_rate is None and allowed is not None and price_obj.currency not in allowed:
+            raise ValidationError(
+                {
+                    "tax_configuration": (
+                        f"Active pricing record {price_obj.pk} uses currency '{price_obj.currency}', "
+                        f"which would be disallowed by updated allowed_currencies."
+                    )
+                }
+            )
+        effective_tax = tax_rate if tax_rate is not None else (
+            price_obj.tax_rate if price_obj.tax_rate_id else None
+        )
+        try:
+            validate_price_within_mrp(
+                mrp=price_obj.mrp,
+                selling_price=price_obj.selling_price,
+                tax_rate=effective_tax,
+                is_tax_inclusive=price_obj.is_tax_inclusive,
+                currency=price_obj.currency,
+                store_settings=resolved_settings,
+                field_name="rate_percentage" if tax_rate is not None else "tax_configuration",
+            )
+        except ValidationError as exc:
+            err_key = "rate_percentage" if tax_rate is not None else "tax_configuration"
+            msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            raise ValidationError(
+                {
+                    err_key: (
+                        f"Update rejected because active ProductPrice {price_obj.pk} would become invalid: {msg}"
+                    )
+                }
+            ) from exc
+
+
 def serialize_product_price(
     price_obj: ProductPrice | None,
     *,
@@ -241,6 +373,8 @@ def serialize_product_price(
         is_tax_inclusive=inclusive,
         currency=price_obj.currency,
     )
+    if not include_inactive and breakdown["final_price"] > price_obj.mrp:
+        return None
     breakdown["id"] = str(price_obj.pk)
     breakdown["tax_rate"] = str(price_obj.tax_rate_id) if price_obj.tax_rate_id else None
     breakdown["tax_rate_code"] = price_obj.tax_rate.code if price_obj.tax_rate_id else None
@@ -335,9 +469,23 @@ def upsert_product_price(
 ) -> ProductPrice:
     """Create or update the single ProductPrice record for (product, variant, currency).
 
-    Executes inside ``transaction.atomic()`` with row-level locking on parent Product
-    (and ProductVariant if provided) to prevent concurrent duplicate pricing rows.
+    Follows the canonical pricing lock hierarchy inside ``transaction.atomic()``:
+    StoreConfig advisory (shared) -> StoreConfig row -> TaxRate advisory (shared) ->
+    TaxRate row -> Product -> ProductVariant -> ProductPrice.
     """
+    acquire_store_config_lock(exclusive=False)
+    locked_config = StoreConfig.objects.select_for_update().order_by("id").first()
+    store_settings = (
+        parse_store_pricing_settings(locked_config.currency, locked_config.tax_configuration)
+        if locked_config is not None
+        else parse_store_pricing_settings("INR", {})
+    )
+
+    locked_tax_rate = None
+    if tax_rate is not None:
+        acquire_tax_rate_lock(tax_rate.pk, exclusive=False)
+        locked_tax_rate = TaxRate.objects.select_for_update().get(pk=tax_rate.pk)
+
     locked_product = Product.objects.select_for_update().get(pk=product.pk)
     locked_variant = None
     if variant is not None:
@@ -347,10 +495,9 @@ def upsert_product_price(
                 {"variant": "Selected variant does not belong to the specified product."}
             )
 
-    store_settings = get_store_pricing_settings()
     resolved_currency = validate_currency_for_store(currency, store_settings=store_settings)
 
-    qs = ProductPrice.objects.select_for_update().filter(
+    qs = ProductPrice.objects.select_for_update(of=("self",)).filter(
         product=locked_product,
         currency=resolved_currency,
     )
@@ -367,20 +514,19 @@ def upsert_product_price(
             currency=resolved_currency,
             mrp=mrp,
             selling_price=selling_price,
-            tax_rate=tax_rate,
+            tax_rate=locked_tax_rate,
             is_tax_inclusive=is_tax_inclusive,
             is_active=is_active,
         )
     else:
         existing.mrp = mrp
         existing.selling_price = selling_price
-        existing.tax_rate = tax_rate
+        existing.tax_rate = locked_tax_rate
         existing.is_tax_inclusive = is_tax_inclusive
         existing.is_active = is_active
         price_obj = existing
 
     try:
-        price_obj.full_clean()
         price_obj.save()
     except IntegrityError as exc:
         raise ValidationError(

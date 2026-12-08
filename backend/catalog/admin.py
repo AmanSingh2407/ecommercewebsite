@@ -16,7 +16,9 @@ Architectural Rules:
 """
 
 from django.contrib import admin, messages
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
+from django.http import HttpResponseRedirect
 
 from .models import (
     AttributeDefinition,
@@ -33,6 +35,7 @@ from .models import (
 from .pricing import (
     calculate_price_breakdown,
     resolve_effective_tax_and_inclusivity,
+    upsert_product_price,
 )
 
 # ============================================================================
@@ -87,11 +90,12 @@ class ProductPriceInline(admin.TabularInline):
 
 class ProductImageInline(admin.TabularInline):
     """
-    Allows managing product gallery images directly within the Product admin form.
+    Allows managing product & variant gallery images directly within the Product admin form.
     """
     model = ProductImage
     extra = 1
-    fields = ["image", "alt_text", "is_primary", "display_order", "created_at"]
+    fields = ["variant", "image", "alt_text", "is_primary", "display_order", "created_at"]
+    autocomplete_fields = ["variant"]
     readonly_fields = ["created_at"]
     ordering = ["display_order", "-created_at"]
 
@@ -230,22 +234,22 @@ class ProductAdmin(admin.ModelAdmin):
 @admin.register(ProductImage)
 class ProductImageAdmin(admin.ModelAdmin):
     """
-    Standalone administration interface for Product Images.
-    Supports autocomplete lookup of the associated Product.
+    Standalone administration interface for Product and Variant Images.
+    Supports autocomplete lookup of the associated Product and Variant.
     """
 
-    list_display = ["product", "is_primary", "display_order", "created_at"]
-    search_fields = ["product__name", "product__sku"]
+    list_display = ["product", "variant", "is_primary", "display_order", "created_at"]
+    search_fields = ["product__name", "product__sku", "variant__sku"]
     list_filter = ["is_primary"]
     list_editable = ["is_primary", "display_order"]
-    autocomplete_fields = ["product"]
+    autocomplete_fields = ["product", "variant"]
     readonly_fields = ["id", "created_at", "updated_at"]
 
     fieldsets = [
         (
             "Image Details",
             {
-                "fields": ["product", "image", "alt_text", "is_primary", "display_order"],
+                "fields": ["product", "variant", "image", "alt_text", "is_primary", "display_order"],
             },
         ),
         (
@@ -258,7 +262,17 @@ class ProductImageAdmin(admin.ModelAdmin):
     ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("product")
+        return super().get_queryset(request).select_related("product", "variant")
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(
+                request, object_id=object_id, form_url=form_url, extra_context=extra_context
+            )
+        except DjangoValidationError as exc:
+            detail = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            self.message_user(request, detail, level=messages.ERROR)
+            return HttpResponseRedirect(request.get_full_path())
 
 
 # ============================================================================
@@ -326,13 +340,25 @@ class ProductVariantAdmin(admin.ModelAdmin):
     readonly_fields = ["id", "combination_key", "created_at", "updated_at"]
 
 
-# ============================================================================
 # 9. TAX RATE ADMIN
-# ============================================================================
+
+
+class PricingValidationAdminMixin:
+    """Convert concurrent ValidationError during Admin submit into clean error banners."""
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(
+                request, object_id=object_id, form_url=form_url, extra_context=extra_context
+            )
+        except DjangoValidationError as exc:
+            detail = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            self.message_user(request, detail, level=messages.ERROR)
+            return HttpResponseRedirect(request.get_full_path())
 
 
 @admin.register(TaxRate)
-class TaxRateAdmin(admin.ModelAdmin):
+class TaxRateAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
     """Administration interface for reusable dynamic tax rates."""
 
     list_display = ["name", "code", "rate_percentage", "hsn_sac_code", "is_active", "updated_at"]
@@ -353,13 +379,11 @@ class TaxRateAdmin(admin.ModelAdmin):
             )
 
 
-# ============================================================================
 # 10. PRODUCT PRICE ADMIN
-# ============================================================================
 
 
 @admin.register(ProductPrice)
-class ProductPriceAdmin(admin.ModelAdmin):
+class ProductPriceAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
     """Administration interface for product-level and variant-level pricing."""
 
     list_display = [
@@ -383,6 +407,25 @@ class ProductPriceAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product", "variant", "tax_rate")
+
+    def save_model(self, request, obj, form, change) -> None:
+        if not change:
+            saved = upsert_product_price(
+                product=obj.product,
+                variant=obj.variant,
+                mrp=obj.mrp,
+                selling_price=obj.selling_price,
+                currency=obj.currency,
+                tax_rate=obj.tax_rate,
+                is_tax_inclusive=obj.is_tax_inclusive,
+                is_active=obj.is_active,
+            )
+            for field in obj._meta.concrete_fields:
+                setattr(obj, field.attname, getattr(saved, field.attname))
+            obj._state.adding = saved._state.adding
+            obj._state.db = saved._state.db
+            return
+        super().save_model(request, obj, form, change)
 
     @admin.display(description="Final Payable Price")
     def display_final_price(self, obj: ProductPrice) -> str:

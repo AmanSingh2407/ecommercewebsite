@@ -2373,6 +2373,830 @@ class CatalogPricingIntegrationTestCase(APITestCase):
         self.assertIn(self.TaxRate, self.django_admin.site._registry)
         self.assertIn(self.ProductPrice, self.django_admin.site._registry)
 
+    def test_tax_rate_and_store_config_updates_protect_mrp_and_currency_invariants(self):
+        self.client.force_authenticate(user=self.staff_user)
+
+        # 1. Exact MRP boundary (final_price == MRP) succeeds; exclusive over-MRP rejected
+        border_prod = Product.objects.create(
+            name="Boundary Cream", sku="BND-CRM-1", category=self.category, is_active=True
+        )
+        ok_price = self.upsert_product_price(
+            product=border_prod,
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("1000.00"),
+            currency="INR",
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+        )
+        self.assertEqual(ok_price.selling_price, self.Decimal("1000.00"))
+
+        with self.assertRaises(self.ValidationError):
+            self.upsert_product_price(
+                product=border_prod,
+                mrp=self.Decimal("1000.00"),
+                selling_price=self.Decimal("950.00"),
+                currency="INR",
+                tax_rate=self.tax_gst_18,
+                is_tax_inclusive=False,
+            )
+
+        # 2. Zero-rated tax & ROUND_HALF_UP rounding edge cases
+        zero_calc = self.calculate_price_breakdown(
+            mrp=self.Decimal("500.00"),
+            selling_price=self.Decimal("500.00"),
+            tax_percentage=self.tax_zero.rate_percentage,
+            is_tax_inclusive=False,
+            currency="INR",
+        )
+        self.assertEqual(zero_calc["tax_amount"], self.Decimal("0.00"))
+        self.assertEqual(zero_calc["final_price"], self.Decimal("500.00"))
+
+        half_down = self.calculate_price_breakdown(
+            mrp=self.Decimal("200.00"),
+            selling_price=self.Decimal("100.01"),
+            tax_percentage=self.Decimal("18.00"),
+            is_tax_inclusive=False,
+            currency="INR",
+        )
+        self.assertEqual(half_down["tax_amount"], self.Decimal("18.00"))
+
+        half_up = self.calculate_price_breakdown(
+            mrp=self.Decimal("200.00"),
+            selling_price=self.Decimal("100.03"),
+            tax_percentage=self.Decimal("18.00"),
+            is_tax_inclusive=False,
+            currency="INR",
+        )
+        self.assertEqual(half_up["tax_amount"], self.Decimal("18.01"))
+
+        # 3. Updating TaxRate percentage cannot push an active ProductPrice above MRP
+        dynamic_tax = self.TaxRate.objects.create(
+            name="Dynamic 5%", code="dyn_5", rate_percentage=self.Decimal("5.00"), is_active=True
+        )
+        self.upsert_product_price(
+            product=border_prod,
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("950.00"),
+            currency="INR",
+            tax_rate=dynamic_tax,
+            is_tax_inclusive=False,
+        )
+        tax_url = reverse("tax-rate-detail", kwargs={"pk": dynamic_tax.pk})
+        bad_tax_patch = self.client.patch(
+            tax_url, {"rate_percentage": "18.00"}, format="json"
+        )
+        self.assertEqual(bad_tax_patch.status_code, status.HTTP_400_BAD_REQUEST)
+        dynamic_tax.refresh_from_db()
+        self.assertEqual(dynamic_tax.rate_percentage, self.Decimal("5.00"))
+
+        with self.assertRaises(self.ValidationError):
+            dynamic_tax.rate_percentage = self.Decimal("18.00")
+            dynamic_tax.save()
+        dynamic_tax.refresh_from_db()
+
+        # 4. Updating StoreConfig tax defaults or allowed_currencies cannot break active ProductPrice rows
+        inherit_prod = Product.objects.create(
+            name="Inherit Serum", sku="INH-SER-1", category=self.category, is_active=True
+        )
+        self.upsert_product_price(
+            product=inherit_prod,
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("950.00"),
+            currency="INR",
+            tax_rate=None,
+            is_tax_inclusive=None,
+        )
+        self.store_config.refresh_from_db()
+        with self.assertRaises(self.ValidationError):
+            self.store_config.tax_configuration = {
+                "prices_include_tax": False,
+                "default_rate": "18.00",
+            }
+            self.store_config.save()
+
+        self.store_config.refresh_from_db()
+        self.store_config.tax_configuration = {
+            "prices_include_tax": True,
+            "default_rate": "0.00",
+            "allowed_currencies": ["INR", "USD"],
+        }
+        self.store_config.save()
+        with self.assertRaises(self.ValidationError):
+            self.store_config.currency = "USD"
+            self.store_config.tax_configuration = {
+                "prices_include_tax": True,
+                "default_rate": "0.00",
+                "allowed_currencies": ["USD"],
+            }
+            self.store_config.save()
+
+        # StoreConfig API endpoint also rejects conflicting tax_configuration cleanly with 400
+        self.store_config.refresh_from_db()
+        store_cfg_url = reverse("store:store-config")
+        self.client.force_authenticate(user=self.superuser)
+        api_cfg_bad = self.client.patch(
+            store_cfg_url,
+            {"tax_configuration": {"prices_include_tax": False, "default_rate": "18.00"}},
+            format="json",
+        )
+        self.assertEqual(api_cfg_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Variant deletion with existing pricing returns 409 Conflict (not 500)
+        var_prod = Product.objects.create(
+            name="Protected Var Prod", sku="PROT-VAR-P1", category=self.category, is_active=True
+        )
+        var_item = ProductVariant.objects.create(
+            product=var_prod, sku="PROT-VAR-V1", attributes={"volume": "30ml"}, is_active=True
+        )
+        self.upsert_product_price(
+            product=var_prod,
+            variant=var_item,
+            mrp=self.Decimal("500.00"),
+            selling_price=self.Decimal("400.00"),
+            currency="INR",
+            is_tax_inclusive=True,
+        )
+        var_detail_url = reverse("variant-detail", kwargs={"pk": var_item.pk})
+        self.assertEqual(self.client.delete(var_detail_url).status_code, status.HTTP_409_CONFLICT)
+
+        # 6. Inventory integration remains unaffected for priced variant products
+        from inventory import services as inv_services
+
+        inv = inv_services.create_inventory(
+            product=var_prod, variant=var_item, initial_quantity=5
+        )
+        res = inv_services.reserve_stock(
+            inventory=inv.pk,
+            quantity=2,
+            reference_type="CART",
+            reference_id="CART-PRICING-01",
+        )
+        self.assertEqual(res.quantity, 2)
+        inv.refresh_from_db()
+        self.assertEqual(inv.available_quantity, 3)
+
+    def test_missing_and_inactive_pricing_return_404_for_public_and_200_for_staff(self):
+        simple_prod = Product.objects.create(
+            name="Unpriced Cleanser",
+            slug="unpriced-cleanser",
+            sku="CLN-UNP-01",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        var_prod = Product.objects.create(
+            name="Unpriced Serum",
+            slug="unpriced-serum",
+            sku="SRM-UNP-01",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        variant = ProductVariant.objects.create(
+            product=var_prod,
+            sku="SRM-UNP-30ML",
+            attributes={"volume": "30ml"},
+            is_active=True,
+        )
+
+        # Missing prices must return HTTP 404 (never HTTP 200 with null)
+        self.client.force_authenticate(user=None)
+        prod_url = reverse("product-pricing", kwargs={"pk": simple_prod.pk})
+        var_url = reverse(
+            "product-variant-pricing",
+            kwargs={"pk": var_prod.pk, "variant_id": variant.pk},
+        )
+        self.assertEqual(self.client.get(prod_url).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(var_url).status_code, status.HTTP_404_NOT_FOUND)
+
+        # Inactive price returns 404 to public (even if ?include_inactive=true is passed),
+        # and returns 200 to authorized staff with ?include_inactive=true.
+        self.upsert_product_price(
+            product=simple_prod,
+            mrp=self.Decimal("500.00"),
+            selling_price=self.Decimal("450.00"),
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+            is_active=False,
+        )
+        self.upsert_product_price(
+            product=var_prod,
+            variant=variant,
+            mrp=self.Decimal("800.00"),
+            selling_price=self.Decimal("700.00"),
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=True,
+            is_active=False,
+        )
+
+        self.assertEqual(self.client.get(prod_url).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.get(f"{prod_url}?include_inactive=true").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(self.client.get(var_url).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.get(f"{var_url}?include_inactive=true").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.client.force_authenticate(user=self.staff_user)
+        # Without include_inactive=true, staff GET on /pricing/ also sees 404
+        self.assertEqual(self.client.get(prod_url).status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(var_url).status_code, status.HTTP_404_NOT_FOUND)
+
+        staff_prod = self.client.get(f"{prod_url}?include_inactive=true")
+        staff_var = self.client.get(f"{var_url}?include_inactive=true")
+        self.assertEqual(staff_prod.status_code, status.HTTP_200_OK)
+        self.assertEqual(staff_var.status_code, status.HTTP_200_OK)
+        self.assertFalse(staff_prod.data["is_active"])
+        self.assertFalse(staff_var.data["is_active"])
+
+    def test_zero_store_config_initial_creation_and_update_validation(self):
+        from catalog.pricing import get_store_pricing_settings, serialize_product_price
+        from store.serializers import StoreConfigSerializer
+
+        prod = Product.objects.create(
+            name="Night Cream",
+            slug="night-cream-zero-sc",
+            sku="NCRM-01",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        self.StoreConfig.objects.all().delete()
+        self.assertEqual(self.StoreConfig.objects.count(), 0)
+
+        # Default behavior when zero StoreConfig rows exist: INR, exclusive 0.00%
+        defaults = get_store_pricing_settings()
+        self.assertEqual(defaults["currency"], "INR")
+        self.assertFalse(defaults["prices_include_tax"])
+        self.assertEqual(defaults["default_rate"], self.Decimal("0.00"))
+
+        price = self.upsert_product_price(
+            product=prod,
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("950.00"),
+            currency="INR",
+            tax_rate=None,
+            is_tax_inclusive=None,
+            is_active=True,
+        )
+        self.assertEqual(
+            serialize_product_price(price, include_inactive=False)["final_price"],
+            self.Decimal("950.00"),
+        )
+
+        # Conflicting initial StoreConfig creation must be rejected & rolled back
+        with self.assertRaises(self.ValidationError):
+            self.StoreConfig.objects.create(
+                currency="INR",
+                timezone="Asia/Kolkata",
+                tax_configuration={"prices_include_tax": False, "default_rate": "18.00"},
+            )
+        self.assertEqual(self.StoreConfig.objects.count(), 0)
+
+        # Conflicting initial StoreConfig currency restriction via serializer raises DRF ValidationError (400)
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        serializer = StoreConfigSerializer(
+            data={
+                "currency": "USD",
+                "timezone": "UTC",
+                "tax_configuration": {
+                    "prices_include_tax": False,
+                    "default_rate": "0.00",
+                    "allowed_currencies": ["USD"],
+                },
+            }
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        with self.assertRaises(DRFValidationError):
+            serializer.save()
+        self.assertEqual(self.StoreConfig.objects.count(), 0)
+
+        # Valid initial StoreConfig creation succeeds
+        valid_serializer = StoreConfigSerializer(
+            data={
+                "currency": "INR",
+                "timezone": "Asia/Kolkata",
+                "tax_configuration": {
+                    "prices_include_tax": True,
+                    "default_rate": "18.00",
+                    "allowed_currencies": ["INR"],
+                },
+            }
+        )
+        self.assertTrue(valid_serializer.is_valid(), valid_serializer.errors)
+        cfg = valid_serializer.save()
+        self.assertEqual(self.StoreConfig.objects.count(), 1)
+        price.refresh_from_db()
+        self.assertEqual(price.selling_price, self.Decimal("950.00"))
+
+        # Subsequent StoreConfig API PATCH causing over-MRP returns HTTP 400 and preserves cfg
+        self.client.force_authenticate(user=self.superuser)
+        res_bad = self.client.patch(
+            reverse("store:store-config"),
+            data={
+                "tax_configuration": {
+                    "prices_include_tax": False,
+                    "default_rate": "18.00",
+                    "allowed_currencies": ["INR"],
+                }
+            },
+            format="json",
+        )
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+        cfg.refresh_from_db()
+        self.assertTrue(cfg.tax_configuration.get("prices_include_tax"))
+
+    def test_direct_product_price_save_and_django_admin_pricing_write_paths(self):
+        from django.contrib import messages
+        from django.contrib.messages.middleware import MessageMiddleware
+        from django.contrib.sessions.middleware import SessionMiddleware
+        from django.test import RequestFactory
+        from catalog.admin import ProductPriceAdmin, TaxRateAdmin
+
+        prod = Product.objects.create(
+            name="Sunscreen Gel",
+            slug="sunscreen-gel-admin",
+            sku="SUN-ADM-01",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+
+        # Direct ProductPrice.save() enforces validation and does not persist invalid price
+        bad_price = self.ProductPrice(
+            product=prod,
+            variant=None,
+            currency="INR",
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("950.00"),
+            tax_rate=self.tax_gst_18,
+            is_tax_inclusive=False,
+            is_active=True,
+        )
+        with self.assertRaises(self.ValidationError):
+            bad_price.save()
+        self.assertFalse(self.ProductPrice.objects.filter(product=prod).exists())
+
+        # Admin save_model creation path creates active price cleanly
+        factory = RequestFactory()
+        request = factory.post("/admin/catalog/productprice/add/")
+        request.user = self.superuser
+        SessionMiddleware(lambda r: None).process_request(request)
+        MessageMiddleware(lambda r: None).process_request(request)
+
+        price_admin = self.django_admin.site._registry[self.ProductPrice]
+        self.assertIsInstance(price_admin, ProductPriceAdmin)
+        price_obj = self.ProductPrice(
+            product=prod,
+            variant=None,
+            currency="INR",
+            mrp=self.Decimal("1000.00"),
+            selling_price=self.Decimal("950.00"),
+            tax_rate=self.tax_zero,
+            is_tax_inclusive=False,
+            is_active=True,
+        )
+        price_admin.save_model(request, price_obj, form=None, change=False)
+        self.assertEqual(self.ProductPrice.objects.filter(product=prod, is_active=True).count(), 1)
+
+        # Saving new TaxRate via Admin updates cleanly, and concurrent/domain ValidationError
+        # during changeform_view turns into an admin ERROR banner instead of HTTP 500.
+        tax_admin = self.django_admin.site._registry[self.TaxRate]
+        self.assertIsInstance(tax_admin, TaxRateAdmin)
+
+        bad_tax = self.TaxRate.objects.create(
+            name="Admin Borderline Tax",
+            code="adm-border",
+            rate_percentage=self.Decimal("5.00"),
+            is_active=True,
+        )
+        price_obj.tax_rate = bad_tax
+        price_obj.save()
+
+        tax_post_req = factory.post(
+            f"/admin/catalog/taxrate/{bad_tax.pk}/change/",
+            data={
+                "name": bad_tax.name,
+                "code": bad_tax.code,
+                "rate_percentage": "18.00",
+                "hsn_sac_code": "",
+                "description": "",
+                "is_active": "on",
+            },
+        )
+        tax_post_req.user = self.superuser
+        tax_post_req._dont_enforce_csrf_checks = True
+        SessionMiddleware(lambda r: None).process_request(tax_post_req)
+        MessageMiddleware(lambda r: None).process_request(tax_post_req)
+
+        # Form validation or model save ValidationError must never raise unhandled 500
+        resp = tax_admin.changeform_view(tax_post_req, object_id=str(bad_tax.pk))
+        self.assertIn(resp.status_code, (200, 302))
+        bad_tax.refresh_from_db()
+        self.assertEqual(bad_tax.rate_percentage, self.Decimal("5.00"))
+        # Verify rollback when save() fails directly
+        with self.assertRaises(self.ValidationError):
+            bad_tax.rate_percentage = self.Decimal("18.00")
+            bad_tax.save()
+        bad_tax.refresh_from_db()
+        self.assertEqual(bad_tax.rate_percentage, self.Decimal("5.00"))
+
+        # Verify PricingValidationAdminMixin catches ValidationError raised inside save_model (302 + ERROR message)
+        from unittest.mock import patch
+
+        mixin_req = factory.post(
+            f"/admin/catalog/taxrate/{bad_tax.pk}/change/",
+            data={
+                "name": bad_tax.name,
+                "code": bad_tax.code,
+                "rate_percentage": "5.00",
+                "hsn_sac_code": "",
+                "description": "",
+                "is_active": "on",
+            },
+        )
+        mixin_req.user = self.superuser
+        mixin_req._dont_enforce_csrf_checks = True
+        SessionMiddleware(lambda r: None).process_request(mixin_req)
+        MessageMiddleware(lambda r: None).process_request(mixin_req)
+        with patch.object(
+            TaxRateAdmin,
+            "save_model",
+            side_effect=self.ValidationError("Concurrent pricing violation during save"),
+        ):
+            mixin_resp = tax_admin.changeform_view(mixin_req, object_id=str(bad_tax.pk))
+        self.assertEqual(mixin_resp.status_code, 302)
+        msgs = [str(m) for m in messages.get_messages(mixin_req)]
+        self.assertTrue(any("Concurrent pricing violation" in m for m in msgs))
+
+
+class CatalogHardeningIntegrationTestCase(APITestCase):
+    """Regression suite for Phases 1-7: Image scopes, composite ownership, attributes, media lengths, search, and RBAC."""
+
+    def setUp(self):
+        from catalog.models import TaxRate
+
+        self.public_client = self.client_class()
+        self.regular_user = User.objects.create_user(
+            email="hardening_customer@example.com",
+            password="StrongPassword123!",
+            is_active=True,
+        )
+        self.staff_user = User.objects.create_user(
+            email="hardening_staff@example.com",
+            password="StrongPassword123!",
+            is_active=True,
+            is_staff=True,
+        )
+        self.superuser = User.objects.create_superuser(
+            email="hardening_admin@example.com",
+            password="SuperPassword123!",
+        )
+        role, _ = Role.objects.get_or_create(
+            code="hardening_catalog_mgr",
+            defaults={"name": "Hardening Catalog Manager"},
+        )
+        for code, name, action_name in (
+            ("catalog.category.manage", "Manage Categories", "manage"),
+            ("catalog.product.view", "View Products", "view"),
+            ("catalog.product.create", "Create Products", "create"),
+            ("catalog.product.update", "Update Products", "update"),
+            ("catalog.product.delete", "Delete Products", "delete"),
+        ):
+            perm, _ = Permission.objects.get_or_create(
+                code=code, defaults={"name": name, "module": "catalog", "action": action_name}
+            )
+            RolePermission.objects.get_or_create(role=role, permission=perm)
+        UserRoleAssignment.objects.get_or_create(user=self.staff_user, role=role, is_active=True)
+
+        self.category = Category.objects.create(
+            name="Fashion Apparel", slug="fashion-apparel", is_active=True
+        )
+        self.brand = Brand.objects.create(name="UrbanLoom", slug="urbanloom", is_active=True)
+        self.product = Product.objects.create(
+            name="Cotton T-Shirt",
+            slug="cotton-t-shirt",
+            sku="TEE-001",
+            description="Breathable organic combed cotton tee",
+            short_description="Organic cotton",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+        self.other_product = Product.objects.create(
+            name="Linen Trousers",
+            slug="linen-trousers",
+            sku="LIN-001",
+            category=self.category,
+            brand=self.brand,
+            is_active=True,
+        )
+
+        # Configure variant and dynamic attributes
+        self.attr_color = AttributeDefinition.objects.create(
+            name="Color", code="color", data_type=AttributeDefinition.DataType.SELECT
+        )
+        AttributeOption.objects.create(attribute=self.attr_color, label="Red", value="red")
+        AttributeOption.objects.create(attribute=self.attr_color, label="Blue", value="blue")
+        CategoryAttribute.objects.create(
+            category=self.category, attribute=self.attr_color, is_variant_attribute=True, is_filterable=True
+        )
+        self.attr_tags = AttributeDefinition.objects.create(
+            name="Tags", code="tags", data_type=AttributeDefinition.DataType.MULTISELECT
+        )
+        AttributeOption.objects.create(attribute=self.attr_tags, label="Cotton", value="cotton")
+        AttributeOption.objects.create(attribute=self.attr_tags, label="Summer", value="summer")
+        CategoryAttribute.objects.create(
+            category=self.category, attribute=self.attr_tags, is_filterable=True
+        )
+        self.attr_weight = AttributeDefinition.objects.create(
+            name="Weight", code="weight", data_type=AttributeDefinition.DataType.DECIMAL, unit="kg"
+        )
+        CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_weight,
+            is_filterable=True,
+            validation_config={"min": 0.05, "max": 50.0},
+        )
+        self.attr_notes = AttributeDefinition.objects.create(
+            name="Care Code", code="care_code", data_type=AttributeDefinition.DataType.TEXT
+        )
+        CategoryAttribute.objects.create(
+            category=self.category,
+            attribute=self.attr_notes,
+            validation_config={"regex": r"^CARE-[0-9]{2}$"},
+        )
+
+        self.var_red = ProductVariant.objects.create(
+            product=self.product, sku="TEE-RED", attributes={"color": "red"}, is_active=True
+        )
+        self.var_blue = ProductVariant.objects.create(
+            product=self.product, sku="TEE-BLU", attributes={"color": "blue"}, is_active=True
+        )
+        self.var_other = ProductVariant.objects.create(
+            product=self.other_product, sku="LIN-BLU", attributes={"color": "blue"}, is_active=True
+        )
+        self.TaxRate = TaxRate
+
+    def test_independent_product_and_variant_primary_images_api_and_mismatch_400(self):
+        self.client.force_authenticate(user=self.staff_user)
+        images_url = reverse("product-images", kwargs={"pk": self.product.pk})
+
+        # 1. Create product-level primary image + gallery image
+        r_p1 = self.client.post(
+            images_url,
+            {"image": create_test_image("prod_main.png"), "is_primary": True, "display_order": 0},
+            format="multipart",
+        )
+        self.assertEqual(r_p1.status_code, status.HTTP_201_CREATED)
+        p1_id = r_p1.data["id"]
+
+        # 2. Create primary + non-primary images for Red and Blue variants independently
+        r_red1 = self.client.post(
+            images_url,
+            {
+                "variant": str(self.var_red.pk),
+                "image": create_test_image("red1.png"),
+                "is_primary": True,
+                "display_order": 1,
+            },
+            format="multipart",
+        )
+        r_red2 = self.client.post(
+            images_url,
+            {
+                "variant": str(self.var_red.pk),
+                "image": create_test_image("red2.png"),
+                "is_primary": False,
+                "display_order": 2,
+            },
+            format="multipart",
+        )
+        r_blue1 = self.client.post(
+            images_url,
+            {
+                "variant": str(self.var_blue.pk),
+                "image": create_test_image("blue1.png"),
+                "is_primary": True,
+                "display_order": 1,
+            },
+            format="multipart",
+        )
+        self.assertEqual(r_red1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_red2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_blue1.status_code, status.HTTP_201_CREATED)
+
+        # Product-level primary AND both variant primaries remain active concurrently
+        self.assertTrue(ProductImage.objects.get(pk=p1_id).is_primary)
+        self.assertTrue(ProductImage.objects.get(pk=r_red1.data["id"]).is_primary)
+        self.assertTrue(ProductImage.objects.get(pk=r_blue1.data["id"]).is_primary)
+
+        # 3. Promote red2 via set-primary -> ONLY unmarks red1; product primary & blue1 stay intact
+        promote_url = reverse(
+            "product-set-primary-image",
+            kwargs={"pk": self.product.pk, "image_id": r_red2.data["id"]},
+        )
+        r_prom = self.client.post(promote_url)
+        self.assertEqual(r_prom.status_code, status.HTTP_200_OK)
+        self.assertFalse(ProductImage.objects.get(pk=r_red1.data["id"]).is_primary)
+        self.assertTrue(ProductImage.objects.get(pk=r_red2.data["id"]).is_primary)
+        self.assertTrue(ProductImage.objects.get(pk=p1_id).is_primary)
+        self.assertTrue(ProductImage.objects.get(pk=r_blue1.data["id"]).is_primary)
+
+        # 4. Product detail primary_image strictly selects product-level primary image
+        prod_detail = self.public_client.get(reverse("product-detail", kwargs={"pk": self.product.pk}))
+        self.assertEqual(prod_detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(prod_detail.data["primary_image"]["id"], p1_id)
+
+        # 5. Filter product images by ?variant= and ?variant=null
+        red_only = self.public_client.get(f"{images_url}?variant={self.var_red.pk}")
+        self.assertEqual(red_only.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(red_only.data), 2)
+        prod_only = self.public_client.get(f"{images_url}?variant=null")
+        self.assertEqual(prod_only.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(prod_only.data), 1)
+        self.assertEqual(prod_only.data[0]["id"], p1_id)
+
+        # 6. Reject cross-product mismatched variant on POST and PATCH with HTTP 400
+        r_bad_create = self.client.post(
+            images_url,
+            {"variant": str(self.var_other.pk), "image": create_test_image("bad.png")},
+            format="multipart",
+        )
+        self.assertEqual(r_bad_create.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("variant", r_bad_create.data)
+
+        patch_url = reverse(
+            "product-image-detail",
+            kwargs={"pk": self.product.pk, "image_id": r_red2.data["id"]},
+        )
+        r_bad_patch = self.client.patch(
+            patch_url, {"variant": str(self.var_other.pk)}, format="json"
+        )
+        self.assertEqual(r_bad_patch.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("variant", r_bad_patch.data)
+
+        # 7. Deleting unreferenced variant cascades its variant images, keeping product primary
+        del_var = self.client.delete(reverse("variant-detail", kwargs={"pk": self.var_red.pk}))
+        self.assertEqual(del_var.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(ProductImage.objects.filter(pk=r_red1.data["id"]).exists())
+        self.assertFalse(ProductImage.objects.filter(pk=r_red2.data["id"]).exists())
+        self.assertTrue(ProductImage.objects.filter(pk=p1_id).exists())
+
+    def test_category_cycle_invalid_attribute_type_media_length_and_jsonb_search(self):
+        # 1. Category self-parent & indirect cycle blocked via API (400) and model clean()
+        self.client.force_authenticate(user=self.staff_user)
+        child_cat = Category.objects.create(
+            name="Topwear", slug="topwear", parent=self.category, is_active=True
+        )
+        grandchild = Category.objects.create(
+            name="Tees", slug="tees", parent=child_cat, is_active=True
+        )
+        r_self = self.client.patch(
+            reverse("category-detail", kwargs={"pk": self.category.pk}),
+            {"parent": str(self.category.pk)},
+            format="json",
+        )
+        self.assertEqual(r_self.status_code, status.HTTP_400_BAD_REQUEST)
+        r_cycle = self.client.patch(
+            reverse("category-detail", kwargs={"pk": self.category.pk}),
+            {"parent": str(grandchild.pk)},
+            format="json",
+        )
+        self.assertEqual(r_cycle.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Invalid AttributeDefinition.data_type returns 400
+        self.client.force_authenticate(user=self.superuser)
+        r_bad_attr = self.client.post(
+            reverse("attribute-list"),
+            {"name": "Video", "code": "video", "data_type": "video"},
+            format="json",
+        )
+        self.assertEqual(r_bad_attr.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Dynamic attribute validation_config & non-finite decimal rejection + JSONB @> filtering
+        self.client.force_authenticate(user=self.staff_user)
+        prod_url = reverse("product-list")
+        r_bad_min = self.client.post(
+            prod_url,
+            {
+                "name": "Feather Tee",
+                "sku": "FTH-01",
+                "category": str(self.category.pk),
+                "attributes": {"weight": 0.01, "care_code": "CARE-10"},
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_min.status_code, status.HTTP_400_BAD_REQUEST)
+
+        r_bad_regex = self.client.post(
+            prod_url,
+            {
+                "name": "Bad Care Tee",
+                "sku": "BDC-01",
+                "category": str(self.category.pk),
+                "attributes": {"weight": 0.5, "care_code": "INVALID"},
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_regex.status_code, status.HTTP_400_BAD_REQUEST)
+
+        r_bad_nan = self.client.post(
+            prod_url,
+            {
+                "name": "NaN Tee",
+                "sku": "NAN-01",
+                "category": str(self.category.pk),
+                "attributes": {"weight": "NaN", "care_code": "CARE-10"},
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_nan.status_code, status.HTTP_400_BAD_REQUEST)
+
+        r_good = self.client.post(
+            prod_url,
+            {
+                "name": "Organic Summer Tee",
+                "sku": "org-sum-01",
+                "slug": "Organic-Summer-Tee",
+                "category": str(self.category.pk),
+                "brand": str(self.brand.pk),
+                "attributes": {
+                    "weight": "0.35",
+                    "care_code": "CARE-12",
+                    "tags": ["cotton", "summer"],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(r_good.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_good.data["sku"], "ORG-SUM-01")
+        self.assertEqual(r_good.data["slug"], "organic-summer-tee")
+
+        # JSONB @> containment filter works for scalar, decimal, and multiselect arrays
+        if connection.vendor == "postgresql":
+            res_tag = self.public_client.get(prod_url, {"attr__tags": "cotton"})
+            self.assertEqual(res_tag.status_code, status.HTTP_200_OK)
+            self.assertEqual(res_tag.data["count"], 1)
+            self.assertEqual(res_tag.data["results"][0]["sku"], "ORG-SUM-01")
+
+        res_wt = self.public_client.get(prod_url, {"attr__weight": "0.35"})
+        self.assertEqual(res_wt.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_wt.data["count"], 1)
+
+        # Case-insensitive substring search across Product description/name/sku, Category, Brand
+        self.assertEqual(
+            self.public_client.get(f"{prod_url}?search=combed").data["count"],
+            1,
+        )
+        self.assertEqual(
+            self.public_client.get(f"{reverse('category-list')}?search=apparel").data["count"],
+            1,
+        )
+        self.assertEqual(
+            self.public_client.get(f"{reverse('brand-list')}?search=urban").data["count"],
+            1,
+        )
+
+        # 4. Long cloud-storage media path (> 100 chars, <= 500 chars) works cleanly
+        long_path = "products/images/" + ("cdn-folder/" * 25) + "hero-banner.webp"
+        self.assertGreater(len(long_path), 100)
+        self.assertLessEqual(len(long_path), 500)
+        long_cat = Category.objects.create(
+            name="Long Media Cat", slug="long-media-cat", image=long_path, is_active=True
+        )
+        long_brand = Brand.objects.create(
+            name="Long Media Brand", slug="long-media-brand", logo=long_path, is_active=True
+        )
+        long_img = ProductImage.objects.create(
+            product=self.product, image=long_path, is_primary=False
+        )
+        long_cat.refresh_from_db()
+        long_brand.refresh_from_db()
+        long_img.refresh_from_db()
+        self.assertEqual(long_cat.image.name, long_path)
+        self.assertEqual(long_brand.logo.name, long_path)
+        self.assertEqual(long_img.image.name, long_path)
+
+        # 5. Slug normalization preserved directly at model save()
+        mixed_cat = Category.objects.create(name="Mixed Case", slug="  Mixed-CASE-Slug  ")
+        self.assertEqual(mixed_cat.slug, "mixed-case-slug")
+
+        # 6. Regular authenticated customer cannot mutate images or categories (403)
+        self.client.force_authenticate(user=self.regular_user)
+        self.assertEqual(
+            self.client.post(
+                reverse("product-images", kwargs={"pk": self.product.pk}),
+                {"image": create_test_image("unauth.png")},
+                format="multipart",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
 
 
 

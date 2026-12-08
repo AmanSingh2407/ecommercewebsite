@@ -1,9 +1,11 @@
 import uuid
 from decimal import Decimal
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, Value
+from django.db.models.functions import Lower, Replace, Trim, Upper
 from django.utils.text import slugify
 
 from core.models import BaseModel
@@ -116,49 +118,61 @@ class Category(BaseModel):
     )
     image = models.ImageField(
         upload_to="categories/",
+        max_length=500,
         blank=True,
         null=True,
         help_text="Category banner or representative thumbnail image.",
     )
-    # ForeignKeys automatically provision a single-column db_index by default in Django.
     parent = models.ForeignKey(
         "self",
         on_delete=models.RESTRICT,
         related_name="children",
+        db_index=False,
         null=True,
         blank=True,
         help_text="Parent category for nested subcategory relationships.",
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Toggles storefront visibility of this category and its products.",
     )
     display_order = models.PositiveIntegerField(
         default=0,
-        db_index=True,
         help_text="Sort order for catalog navigation menus (lower numbers display first).",
     )
-
 
     class Meta:
         verbose_name = "Category"
         verbose_name_plural = "Categories"
         ordering = ["display_order", "name"]
+        constraints = [
+            # Prevents direct self-parenting; indirect multi-hop cycles remain enforced in Category.clean().
+            models.CheckConstraint(
+                condition=Q(parent__isnull=True) | ~Q(parent=F("id")),
+                name="cat_no_self_parent",
+            ),
+            models.CheckConstraint(
+                condition=Q(slug=Lower(Trim("slug"))) & ~Q(slug=""),
+                name="cat_slug_lower_nonempty",
+            ),
+        ]
         indexes = [
-            # Composite indexes for composite queries (redundant single-column slug index removed)
             models.Index(fields=["is_active", "display_order"], name="cat_active_order_idx"),
             models.Index(fields=["parent", "is_active"], name="cat_parent_active_idx"),
+            GinIndex(OpClass(Upper("name"), name="gin_trgm_ops"), name="cat_name_upper_trgm_idx"),
         ]
 
     def clean(self):
         """
-        Validates nested hierarchy rules:
-        1. Prevent self-parenting (a category cannot be its own parent).
-        2. Prevent assigning a descendant as parent (circular hierarchy loop prevention).
-        Traverses the entire ancestor chain using a visited set without arbitrary depth limits.
+        Validates normalized slug and nested hierarchy rules:
+        1. Normalize slug to trimmed lowercase.
+        2. Prevent self-parenting (also backed by DB constraint cat_no_self_parent).
+        3. Prevent assigning a descendant as parent (circular hierarchy loop prevention;
+           multi-hop cycles cannot be enforced by a simple row-level CHECK constraint).
         """
         super().clean()
+        if self.slug:
+            self.slug = self.slug.strip().lower()
         if self.parent_id:
             # Prevent self-parenting
             if self.pk and self.parent_id == self.pk:
@@ -182,6 +196,8 @@ class Category(BaseModel):
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
+        else:
+            self.slug = self.slug.strip().lower()
         self.clean()
         super().save(*args, **kwargs)
 
@@ -229,13 +245,13 @@ class Brand(BaseModel):
     )
     logo = models.ImageField(
         upload_to="brands/",
+        max_length=500,
         blank=True,
         null=True,
         help_text="Brand logo image.",
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Toggles visibility of this brand across catalog filters.",
     )
 
@@ -243,14 +259,28 @@ class Brand(BaseModel):
         verbose_name = "Brand"
         verbose_name_plural = "Brands"
         ordering = ["name"]
-        indexes = [
-            # Composite index for filtering active brands by name (redundant single slug index removed)
-            models.Index(fields=["is_active", "name"], name="brand_active_name_idx"),
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(slug=Lower(Trim("slug"))) & ~Q(slug=""),
+                name="brand_slug_lower_nonempty",
+            ),
         ]
+        indexes = [
+            models.Index(fields=["is_active", "name"], name="brand_active_name_idx"),
+            GinIndex(OpClass(Upper("name"), name="gin_trgm_ops"), name="brand_name_upper_trgm_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.slug:
+            self.slug = self.slug.strip().lower()
 
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
+        else:
+            self.slug = self.slug.strip().lower()
+        self.clean()
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -282,7 +312,6 @@ class AttributeDefinition(BaseModel):
     code = models.SlugField(
         max_length=100,
         unique=True,
-        db_index=True,
         help_text="Unique, stable identifier used in dynamic JSON attribute maps (e.g. 'ram', 'screen_size').",
     )
     data_type = models.CharField(
@@ -305,7 +334,6 @@ class AttributeDefinition(BaseModel):
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Whether this attribute is active and available for product assignment.",
     )
 
@@ -313,6 +341,16 @@ class AttributeDefinition(BaseModel):
         verbose_name = "Attribute Definition"
         verbose_name_plural = "Attribute Definitions"
         ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(data_type__in=["text", "integer", "decimal", "boolean", "select", "multiselect", "date"]),
+                name="attr_def_valid_data_type",
+            ),
+            models.CheckConstraint(
+                condition=Q(code=Lower(Trim(Replace("code", Value("-"), Value("_"))))) & ~Q(code=""),
+                name="attr_def_code_norm_chk",
+            ),
+        ]
         indexes = [
             models.Index(fields=["is_active", "data_type"], name="attr_active_type_idx"),
         ]
@@ -321,6 +359,10 @@ class AttributeDefinition(BaseModel):
         super().clean()
         if self.code:
             self.code = self.code.strip().lower().replace("-", "_")
+        if self.data_type not in self.DataType.values:
+            raise ValidationError(
+                {"data_type": f"Unsupported attribute data_type '{self.data_type}'."}
+            )
 
     def save(self, *args, **kwargs):
         if not self.code and self.name:
@@ -347,6 +389,7 @@ class AttributeOption(BaseModel):
     attribute = models.ForeignKey(
         AttributeDefinition,
         on_delete=models.CASCADE,
+        db_index=False,
         related_name="options",
         help_text="Parent attribute definition to which this option belongs.",
     )
@@ -360,12 +403,10 @@ class AttributeOption(BaseModel):
     )
     display_order = models.PositiveIntegerField(
         default=0,
-        db_index=True,
         help_text="Sorting order in dropdowns/selectors (lower values appear first).",
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Toggles option availability for new products and variants without affecting historical data.",
     )
 
@@ -377,7 +418,11 @@ class AttributeOption(BaseModel):
             models.UniqueConstraint(
                 fields=["attribute", "value"],
                 name="unique_option_per_attribute",
-            )
+            ),
+            models.CheckConstraint(
+                condition=Q(value=Lower(Trim(Replace("value", Value("-"), Value("_"))))) & ~Q(value=""),
+                name="attr_opt_val_norm_chk",
+            ),
         ]
         indexes = [
             models.Index(fields=["attribute", "is_active", "display_order"], name="opt_attr_act_order_idx"),
@@ -413,6 +458,7 @@ class CategoryAttribute(BaseModel):
     category = models.ForeignKey(
         Category,
         on_delete=models.CASCADE,
+        db_index=False,
         related_name="category_attributes",
         help_text="Category configured to use this attribute.",
     )
@@ -428,7 +474,6 @@ class CategoryAttribute(BaseModel):
     )
     is_filterable = models.BooleanField(
         default=False,
-        db_index=True,
         help_text="If True, this attribute is exposed as a faceted filter in storefront product listings.",
     )
     is_searchable = models.BooleanField(
@@ -437,12 +482,10 @@ class CategoryAttribute(BaseModel):
     )
     is_variant_attribute = models.BooleanField(
         default=False,
-        db_index=True,
         help_text="If True, this attribute defines purchasable product variants (e.g. Size, Color, Storage).",
     )
     display_order = models.PositiveIntegerField(
         default=0,
-        db_index=True,
         help_text="Display order in category specification forms and product detail pages.",
     )
     validation_config = models.JSONField(
@@ -521,12 +564,14 @@ class Product(BaseModel):
     category = models.ForeignKey(
         Category,
         on_delete=models.RESTRICT,
+        db_index=False,
         related_name="products",
         help_text="Primary category assignment. Protected against accidental category deletion.",
     )
     brand = models.ForeignKey(
         Brand,
         on_delete=models.RESTRICT,
+        db_index=False,
         related_name="products",
         null=True,
         blank=True,
@@ -548,35 +593,55 @@ class Product(BaseModel):
     # Visibility & Flags
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Toggles whether this product is visible and purchasable in the storefront.",
     )
     is_featured = models.BooleanField(
         default=False,
-        db_index=True,
         help_text="Highlights this product on storefront homepages and banner sections.",
     )
-
 
     class Meta:
         verbose_name = "Product"
         verbose_name_plural = "Products"
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(slug=Lower(Trim("slug"))) & ~Q(slug=""),
+                name="prod_slug_lower_nonempty",
+            ),
+            models.CheckConstraint(
+                condition=Q(sku=Upper(Trim("sku"))) & ~Q(sku=""),
+                name="prod_sku_upper_nonempty",
+            ),
+        ]
         indexes = [
-            # Composite indexes for multi-field filtering and sorting (redundant single slug/sku indexes removed)
             models.Index(fields=["is_active", "is_featured", "-created_at"], name="prod_active_feat_idx"),
             models.Index(fields=["category", "is_active"], name="prod_cat_active_idx"),
             models.Index(fields=["brand", "is_active"], name="prod_brand_active_idx"),
+            # jsonb_path_ops is optimized for @> containment queries generated by attributes__contains
+            GinIndex(fields=["attributes"], opclasses=["jsonb_path_ops"], name="prod_attrs_gin_idx"),
+            # pg_trgm expression indexes matching DRF SearchFilter UPPER(col) LIKE UPPER(...)
+            GinIndex(OpClass(Upper("name"), name="gin_trgm_ops"), name="prod_name_upper_trgm_idx"),
+            GinIndex(OpClass(Upper("sku"), name="gin_trgm_ops"), name="prod_sku_upper_trgm_idx"),
+            GinIndex(OpClass(Upper("slug"), name="gin_trgm_ops"), name="prod_slug_upper_trgm_idx"),
+            GinIndex(OpClass(Upper("description"), name="gin_trgm_ops"), name="prod_desc_upper_trgm_idx"),
+            GinIndex(OpClass(Upper("short_description"), name="gin_trgm_ops"), name="prod_sdesc_upper_trgm_idx"),
         ]
 
     def clean(self):
         super().clean()
+        if self.slug:
+            self.slug = self.slug.strip().lower()
+        if self.sku:
+            self.sku = self.sku.strip().upper()
         if self.attributes is not None and not isinstance(self.attributes, dict):
             raise ValidationError({"attributes": "Product attributes must be a valid JSON object (dictionary)."})
 
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
+        else:
+            self.slug = self.slug.strip().lower()
         if self.sku:
             self.sku = self.sku.strip().upper()
         self.clean()
@@ -616,13 +681,13 @@ class ProductVariant(BaseModel):
     product = models.ForeignKey(
         Product,
         on_delete=models.CASCADE,
+        db_index=False,
         related_name="variants",
         help_text="Parent product to which this variant belongs.",
     )
     sku = models.CharField(
         max_length=100,
         unique=True,
-        db_index=True,
         help_text="Unique Stock Keeping Unit for this specific variant combination.",
     )
     attributes = models.JSONField(
@@ -639,12 +704,10 @@ class ProductVariant(BaseModel):
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Toggles visibility and purchasability of this specific variant.",
     )
     display_order = models.PositiveIntegerField(
         default=0,
-        db_index=True,
         help_text="Sort order for listing variants on product detail pages.",
     )
 
@@ -653,14 +716,22 @@ class ProductVariant(BaseModel):
         verbose_name_plural = "Product Variants"
         ordering = ["display_order", "-created_at"]
         constraints = [
-            # Enforce combination uniqueness per product at database level
             models.UniqueConstraint(
                 fields=["product", "combination_key"],
                 name="unique_product_variant_combination",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["product", "id"],
+                name="cat_var_uniq_prod_id",
+            ),
+            models.CheckConstraint(
+                condition=Q(sku=Upper(Trim("sku"))) & ~Q(sku=""),
+                name="prod_var_sku_upper_nonempty",
+            ),
         ]
         indexes = [
             models.Index(fields=["product", "is_active", "display_order"], name="prod_var_act_order_idx"),
+            GinIndex(fields=["attributes"], opclasses=["jsonb_path_ops"], name="prod_var_attrs_gin_idx"),
         ]
 
     def clean(self):
@@ -687,27 +758,28 @@ class ProductVariant(BaseModel):
 
 class ProductImage(BaseModel):
     """
-    Product gallery image supporting multi-image galleries with at most
-    one primary thumbnail image enforced at database level.
-    Supports optional variant-level assignment.
+    Product and variant gallery image supporting at most one product-level
+    primary image and one independent primary image per variant.
     """
 
     product = models.ForeignKey(
         Product,
         on_delete=models.CASCADE,
+        db_index=False,
         related_name="images",
         help_text="Product to which this image belongs.",
     )
     variant = models.ForeignKey(
         ProductVariant,
-        on_delete=models.SET_NULL,
+        on_delete=models.CASCADE,
         related_name="images",
         null=True,
         blank=True,
-        help_text="Optional variant assignment for variant-specific gallery images.",
+        help_text="Optional variant assignment; deleting a variant removes its variant-specific images.",
     )
     image = models.ImageField(
         upload_to="products/images/",
+        max_length=500,
         help_text="Product image file.",
     )
     alt_text = models.CharField(
@@ -718,12 +790,10 @@ class ProductImage(BaseModel):
     )
     is_primary = models.BooleanField(
         default=False,
-        db_index=True,
-        help_text="Designates this image as the main product thumbnail. Only one allowed per product.",
+        help_text="Designates this image as the main thumbnail for its product or variant scope.",
     )
     display_order = models.PositiveIntegerField(
         default=0,
-        db_index=True,
         help_text="Order in which images appear in the gallery viewer (0 first).",
     )
 
@@ -732,36 +802,102 @@ class ProductImage(BaseModel):
         verbose_name_plural = "Product Images"
         ordering = ["display_order", "-created_at"]
         constraints = [
-            # Enforce at most one primary image per product at the database level
             models.UniqueConstraint(
                 fields=["product"],
-                condition=models.Q(is_primary=True),
-                name="unique_primary_image_per_product",
-            )
+                condition=models.Q(is_primary=True, variant__isnull=True),
+                name="unique_primary_image_per_product_level",
+            ),
+            models.UniqueConstraint(
+                fields=["variant"],
+                condition=models.Q(is_primary=True, variant__isnull=False),
+                name="unique_primary_image_per_variant",
+            ),
         ]
         indexes = [
             models.Index(fields=["product", "display_order"], name="prod_img_order_idx"),
         ]
 
-    @transaction.atomic
+    def clean(self):
+        super().clean()
+        if self.product_id and self.variant_id:
+            if ProductImage.variant.is_cached(self):
+                variant_product_id = self.variant.product_id
+                variant_sku = self.variant.sku
+            else:
+                row = ProductVariant.objects.filter(pk=self.variant_id).values_list("product_id", "sku").first()
+                if row is not None:
+                    variant_product_id, variant_sku = row
+                else:
+                    variant_product_id, variant_sku = None, str(self.variant_id)
+            if variant_product_id is not None and variant_product_id != self.product_id:
+                raise ValidationError(
+                    {"variant": f"Variant '{variant_sku}' does not belong to product '{self.product_id}'."}
+                )
+
     def save(self, *args, **kwargs):
         """
-        Saves the product image. When designated as primary (is_primary=True),
-        atomically unmarks any other primary images for this product.
-
-        Data Integrity Note:
-        Bulk operations (such as QuerySet.update(), bulk_create(), or direct SQL)
-        bypass Django model save() logic. The database-level UniqueConstraint
-        'unique_primary_image_per_product' serves as the authoritative constraint
-        preventing multiple primary images per product under all circumstances.
+        Atomically saves a ProductImage with parent row locking along the canonical
+        hierarchy (Product -> ProductVariant -> ProductImage) so concurrent
+        primary image promotions never violate scope-level uniqueness.
         """
-        if self.is_primary and self.product_id:
-            ProductImage.objects.filter(
-                product_id=self.product_id,
-                is_primary=True,
-            ).exclude(pk=self.pk).update(is_primary=False)
+        update_fields = kwargs.get("update_fields")
+        normalized_fields = None
+        if update_fields is not None:
+            normalized_fields = list(dict.fromkeys(update_fields))
+            if "updated_at" not in normalized_fields:
+                normalized_fields.append("updated_at")
+            kwargs["update_fields"] = normalized_fields
 
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            # Resolve existing DB scope when modifying an existing row with partial fields
+            existing = None
+            if not self._state.adding and self.pk:
+                existing = (
+                    ProductImage.objects.filter(pk=self.pk)
+                    .values("product_id", "variant_id", "is_primary")
+                    .first()
+                )
+
+            eff_product_id = self.product_id or (existing["product_id"] if existing else None)
+            if normalized_fields is not None and "variant" not in normalized_fields and "variant_id" not in normalized_fields and existing:
+                eff_variant_id = existing["variant_id"]
+            else:
+                eff_variant_id = self.variant_id
+
+            if normalized_fields is not None and "is_primary" not in normalized_fields and existing:
+                eff_is_primary = existing["is_primary"]
+            else:
+                eff_is_primary = self.is_primary
+
+            # Acquire parent locks in canonical order: Product(s) -> ProductVariant(s)
+            lock_product_ids = sorted(
+                {pid for pid in (eff_product_id, existing["product_id"] if existing else None) if pid is not None}
+            )
+            if lock_product_ids:
+                list(Product.objects.select_for_update().filter(pk__in=lock_product_ids).order_by("pk"))
+
+            lock_variant_ids = sorted(
+                {vid for vid in (eff_variant_id, existing["variant_id"] if existing else None) if vid is not None}
+            )
+            if lock_variant_ids:
+                list(ProductVariant.objects.select_for_update().filter(pk__in=lock_variant_ids).order_by("pk"))
+
+            self.clean()
+
+            if eff_is_primary and eff_product_id:
+                if eff_variant_id is None:
+                    ProductImage.objects.filter(
+                        product_id=eff_product_id,
+                        variant__isnull=True,
+                        is_primary=True,
+                    ).exclude(pk=self.pk).update(is_primary=False)
+                else:
+                    ProductImage.objects.filter(
+                        variant_id=eff_variant_id,
+                        is_primary=True,
+                    ).exclude(pk=self.pk).update(is_primary=False)
+
+            super().save(*args, **kwargs)
 
     def __str__(self):
         role = "Primary" if self.is_primary else f"Order {self.display_order}"
@@ -807,7 +943,6 @@ class TaxRate(BaseModel):
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Whether this tax rate is active for new product price assignments.",
     )
 
@@ -820,6 +955,10 @@ class TaxRate(BaseModel):
                 condition=Q(rate_percentage__gte=Decimal("0.00"))
                 & Q(rate_percentage__lte=Decimal("100.00")),
                 name="cat_tax_rate_pct_0_100",
+            ),
+            models.CheckConstraint(
+                condition=Q(code=Lower(Trim(Replace("code", Value("-"), Value("_"))))) & ~Q(code=""),
+                name="cat_tax_code_norm_chk",
             ),
         ]
         indexes = [
@@ -849,9 +988,37 @@ class TaxRate(BaseModel):
                 {"rate_percentage": "Tax percentage must be between 0.00 and 100.00."}
             )
 
+        if (
+            not self._state.adding
+            and self.pk
+            and self.rate_percentage is not None
+            and self.rate_percentage.is_finite()
+        ):
+            from catalog.pricing import validate_active_prices_for_tax_or_store_change
+
+            validate_active_prices_for_tax_or_store_change(tax_rate=self, lock=False)
+
     def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            from catalog.pricing import (
+                acquire_store_config_lock,
+                acquire_tax_rate_lock,
+            )
+            from store.models import StoreConfig
+
+            acquire_store_config_lock(exclusive=False)
+            StoreConfig.objects.select_for_update().order_by("id").first()
+            if not self._state.adding and self.pk:
+                acquire_tax_rate_lock(self.pk, exclusive=True)
+                TaxRate.objects.select_for_update().filter(pk=self.pk).first()
+                list(
+                    ProductPrice.objects.select_for_update(of=("self",))
+                    .filter(tax_rate_id=self.pk, is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+            self.full_clean()
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} ({self.rate_percentage}%)"
@@ -873,6 +1040,7 @@ class ProductPrice(BaseModel):
         Product,
         on_delete=models.RESTRICT,
         related_name="catalog_prices",
+        db_index=False,
         help_text="Parent Product. Restricted from deletion while pricing records exist.",
     )
     variant = models.ForeignKey(
@@ -886,7 +1054,6 @@ class ProductPrice(BaseModel):
     currency = models.CharField(
         max_length=3,
         default="INR",
-        db_index=True,
         help_text="ISO 4217 three-letter currency code (e.g. 'INR', 'USD', 'EUR').",
     )
     mrp = models.DecimalField(
@@ -917,7 +1084,6 @@ class ProductPrice(BaseModel):
     )
     is_active = models.BooleanField(
         default=True,
-        db_index=True,
         help_text="Whether this pricing record is active and eligible for purchase.",
     )
 
@@ -937,6 +1103,10 @@ class ProductPrice(BaseModel):
             models.CheckConstraint(
                 condition=Q(selling_price__lte=F("mrp")),
                 name="cat_price_selling_lte_mrp",
+            ),
+            models.CheckConstraint(
+                condition=Q(currency__regex=r"^[A-Z]{3}$"),
+                name="cat_price_currency_iso3_upper",
             ),
             models.UniqueConstraint(
                 fields=["product", "currency"],
@@ -964,10 +1134,9 @@ class ProductPrice(BaseModel):
         super().clean()
 
         from catalog.pricing import (
-            calculate_price_breakdown,
             get_store_pricing_settings,
-            resolve_effective_tax_and_inclusivity,
             validate_currency_for_store,
+            validate_price_within_mrp,
         )
 
         store_settings = get_store_pricing_settings()
@@ -1035,31 +1204,39 @@ class ProductPrice(BaseModel):
             and self.mrp.is_finite()
             and self.selling_price.is_finite()
         ):
-            eff_rate, eff_inclusive = resolve_effective_tax_and_inclusivity(
-                tax_rate=self.tax_rate if self.tax_rate_id else None,
-                is_tax_inclusive=self.is_tax_inclusive,
-                store_settings=store_settings,
-            )
-            breakdown = calculate_price_breakdown(
+            validate_price_within_mrp(
                 mrp=self.mrp,
                 selling_price=self.selling_price,
-                tax_percentage=eff_rate,
-                is_tax_inclusive=eff_inclusive,
+                tax_rate=self.tax_rate if self.tax_rate_id else None,
+                is_tax_inclusive=self.is_tax_inclusive,
                 currency=self.currency or store_settings["currency"],
+                store_settings=store_settings,
+                field_name="selling_price",
             )
-            if breakdown["final_price"] > self.mrp:
-                raise ValidationError(
-                    {
-                        "selling_price": (
-                            f"Final tax-inclusive price ({breakdown['final_price']}) "
-                            f"cannot exceed MRP ({self.mrp})."
-                        )
-                    }
-                )
 
     def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            from catalog.pricing import acquire_store_config_lock, acquire_tax_rate_lock
+            from store.models import StoreConfig
+
+            acquire_store_config_lock(exclusive=False)
+            StoreConfig.objects.select_for_update().order_by("id").first()
+
+            if self.tax_rate_id:
+                acquire_tax_rate_lock(self.tax_rate_id, exclusive=False)
+                fresh_tax = TaxRate.objects.select_for_update().filter(pk=self.tax_rate_id).first()
+                if fresh_tax is not None:
+                    self.tax_rate = fresh_tax
+
+            if self.product_id:
+                Product.objects.select_for_update().filter(pk=self.product_id).first()
+            if self.variant_id:
+                ProductVariant.objects.select_for_update().filter(pk=self.variant_id).first()
+            if not self._state.adding and self.pk:
+                ProductPrice.objects.select_for_update(of=("self",)).filter(pk=self.pk).first()
+
+            self.full_clean()
+            super().save(*args, **kwargs)
 
     def __str__(self):
         target = self.variant.sku if self.variant_id else self.product.sku

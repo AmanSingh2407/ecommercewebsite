@@ -22,7 +22,7 @@ from decimal import Decimal
 import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models import (
     Case,
     Count,
@@ -47,6 +47,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from authorization.services import has_permission
+from .services import get_public_valid_category_ids
 from .models import (
     AttributeDefinition,
     AttributeOption,
@@ -483,32 +484,9 @@ class BrandViewSet(viewsets.ModelViewSet):
 def _get_public_valid_category_ids() -> set:
     """
     Computes category IDs that are active and whose entire ancestor chain is active.
-    Prevents public exposure of products nested under any inactive ancestor.
+    Delegates to shared ``catalog.services.get_public_valid_category_ids``.
     """
-    categories = Category.objects.all().only("id", "parent_id", "is_active")
-    cats_map = {c.id: (c.parent_id, c.is_active) for c in categories}
-    valid_ids = set()
-
-    for cat_id, (parent_id, is_active) in cats_map.items():
-        if not is_active:
-            continue
-        curr_parent = parent_id
-        is_chain_active = True
-        visited = {cat_id}
-        while curr_parent:
-            if curr_parent in visited or curr_parent not in cats_map:
-                is_chain_active = False
-                break
-            visited.add(curr_parent)
-            p_parent, p_active = cats_map[curr_parent]
-            if not p_active:
-                is_chain_active = False
-                break
-            curr_parent = p_parent
-        if is_chain_active:
-            valid_ids.add(cat_id)
-
-    return valid_ids
+    return get_public_valid_category_ids()
 
 
 class HasProductPermission(permissions.BasePermission):
@@ -699,6 +677,7 @@ def _build_eligible_price_subquery(*, active_currency: str, store_settings: dict
             Q(variant__isnull=False, variant__is_active=True)
             | Q(variant__isnull=True, _prod_has_variants=False)
         )
+        .filter(final_price__lte=F("mrp"))
     )
 
 
@@ -979,24 +958,55 @@ class ProductViewSet(viewsets.ModelViewSet):
             qs = qs.filter(slug=slug_param.strip().lower())
 
         # Dynamic attribute filtering: ?attr__<attr_code>=<value>
+        # Uses @> JSONB containment on PostgreSQL so GIN (jsonb_path_ops) indexes are eligible,
+        # falling back cleanly to key transforms on backends without JSON containment (e.g. SQLite).
+        supports_json_contains = connection.features.supports_json_field_contains
+
+        def _attr_filter(key: str, target_val) -> Q:
+            if supports_json_contains:
+                return Q(attributes__contains={key: target_val})
+            return Q(**{f"attributes__{key}": target_val})
+
         for param, val in self.request.query_params.items():
             if param.startswith("attr__"):
                 attr_name = param[len("attr__"):].strip().lower().replace("-", "_")
                 clean_val = val.strip()
-                if clean_val.lower() == "true":
-                    qs = qs.filter(**{f"attributes__{attr_name}": True})
-                elif clean_val.lower() == "false":
-                    qs = qs.filter(**{f"attributes__{attr_name}": False})
-                elif clean_val.isdigit():
+                lower_val = clean_val.lower()
+                if lower_val == "true":
+                    qs = qs.filter(_attr_filter(attr_name, True))
+                elif lower_val == "false":
+                    qs = qs.filter(_attr_filter(attr_name, False))
+                elif clean_val.lstrip("-").isdigit():
                     qs = qs.filter(
-                        Q(**{f"attributes__{attr_name}": int(clean_val)})
-                        | Q(**{f"attributes__{attr_name}": clean_val})
+                        _attr_filter(attr_name, int(clean_val))
+                        | _attr_filter(attr_name, clean_val)
                     )
                 else:
-                    qs = qs.filter(
-                        Q(**{f"attributes__{attr_name}": clean_val})
-                        | Q(**{f"attributes__{attr_name}": clean_val.lower()})
-                    )
+                    decimal_candidate = None
+                    if "." in clean_val:
+                        try:
+                            f_val = float(clean_val)
+                            if f_val == f_val and abs(f_val) != float("inf"):
+                                decimal_candidate = f_val
+                        except ValueError:
+                            decimal_candidate = None
+                    if decimal_candidate is not None:
+                        qs = qs.filter(
+                            _attr_filter(attr_name, decimal_candidate)
+                            | _attr_filter(attr_name, clean_val)
+                        )
+                    else:
+                        if supports_json_contains:
+                            qs = qs.filter(
+                                Q(attributes__contains={attr_name: clean_val})
+                                | Q(attributes__contains={attr_name: lower_val})
+                                | Q(attributes__contains={attr_name: [lower_val]})
+                            )
+                        else:
+                            qs = qs.filter(
+                                Q(**{f"attributes__{attr_name}": clean_val})
+                                | Q(**{f"attributes__{attr_name}": lower_val})
+                            )
 
         return qs
 
@@ -1040,6 +1050,12 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         if request.method == "GET":
             images = product.images.all()
+            variant_param = request.query_params.get("variant")
+            if variant_param is not None:
+                if variant_param.strip().lower() in ("null", "none", ""):
+                    images = images.filter(variant__isnull=True)
+                else:
+                    images = images.filter(variant_id=variant_param.strip())
             serializer = ProductImageSerializer(images, many=True, context={"request": request})
             return Response(serializer.data)
 
@@ -1118,16 +1134,15 @@ class ProductViewSet(viewsets.ModelViewSet):
     )
     def set_primary_image(self, request, pk=None, image_id=None):
         """
-        Atomically marks the specified image as primary, unmarking any previous primary image.
+        Atomically marks the specified image as primary within its scope
+        (product-level or its variant-level), unmarking only that scope's prior primary.
         Requires 'catalog.product.update'.
         """
         product = self.get_object()
         image = get_object_or_404(ProductImage, id=image_id, product=product)
 
-        with transaction.atomic():
-            ProductImage.objects.filter(product=product, is_primary=True).exclude(pk=image.pk).update(is_primary=False)
-            image.is_primary = True
-            image.save()
+        image.is_primary = True
+        image.save(update_fields=["is_primary", "updated_at"])
 
         serializer = ProductImageSerializer(image, context={"request": request})
         return Response(serializer.data)
@@ -1186,7 +1201,16 @@ class ProductViewSet(viewsets.ModelViewSet):
                 and request.query_params.get("include_inactive", "").strip().lower()
                 in ("true", "1")
             )
-            if existing_price is None or (not include_inactive and not existing_price.is_active):
+            breakdown = (
+                serialize_product_price(
+                    existing_price,
+                    store_settings=store_settings,
+                    include_inactive=include_inactive,
+                )
+                if existing_price is not None
+                else None
+            )
+            if breakdown is None:
                 return Response(
                     {
                         "detail": (
@@ -1196,11 +1220,6 @@ class ProductViewSet(viewsets.ModelViewSet):
                     },
                     status=status.HTTP_404_NOT_FOUND,
                 )
-            breakdown = serialize_product_price(
-                existing_price,
-                store_settings=store_settings,
-                include_inactive=include_inactive,
-            )
             return Response(format_pricing_response(breakdown), status=status.HTTP_200_OK)
 
         # PUT / PATCH upsert
@@ -1576,5 +1595,23 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
             qs = qs.filter(sku__iexact=sku.strip())
 
         return qs
+
+    def destroy(self, request, *args, **kwargs):
+        """Delete a variant safely, returning 409 Conflict when protected by pricing or inventory."""
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except (models.ProtectedError, models.RestrictedError):
+            return Response(
+                {
+                    "error": "restricted_deletion",
+                    "message": (
+                        f"Cannot delete variant '{instance.sku}' because it is referenced "
+                        "by protected pricing or inventory records. Mark it inactive instead."
+                    ),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 

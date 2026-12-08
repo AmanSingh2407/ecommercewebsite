@@ -1,11 +1,15 @@
 import datetime
 from decimal import Decimal, InvalidOperation
+import re
+from uuid import UUID
+
 from django.core.exceptions import ValidationError
 from django.utils.dateparse import parse_date
 
 from catalog.models import (
     AttributeDefinition,
     AttributeOption,
+    Category,
     CategoryAttribute,
     Product,
     ProductVariant,
@@ -194,13 +198,25 @@ class DynamicAttributeValidationService:
         # 2. INTEGER
         elif dtype == AttributeDefinition.DataType.INTEGER:
             if isinstance(value, bool) or not isinstance(value, int):
-                # Attempt strict int parse only if string without decimals
                 if isinstance(value, str) and value.strip().lstrip("-").isdigit():
-                    return int(value.strip())
-                raise ValidationError(
-                    {attr_def.code: f"Expected integer for '{attr_def.name}', got '{value}'."}
-                )
-            return value
+                    parsed_int = int(value.strip())
+                else:
+                    raise ValidationError(
+                        {attr_def.code: f"Expected integer for '{attr_def.name}', got '{value}'."}
+                    )
+            else:
+                parsed_int = value
+            cfg = cat_attr.validation_config or {}
+            if isinstance(cfg, dict):
+                if "min" in cfg and cfg["min"] is not None and parsed_int < int(cfg["min"]):
+                    raise ValidationError(
+                        {attr_def.code: f"Value {parsed_int} for '{attr_def.name}' must be >= {cfg['min']}."}
+                    )
+                if "max" in cfg and cfg["max"] is not None and parsed_int > int(cfg["max"]):
+                    raise ValidationError(
+                        {attr_def.code: f"Value {parsed_int} for '{attr_def.name}' must be <= {cfg['max']}."}
+                    )
+            return parsed_int
 
         # 3. DECIMAL
         elif dtype == AttributeDefinition.DataType.DECIMAL:
@@ -209,12 +225,26 @@ class DynamicAttributeValidationService:
                     {attr_def.code: f"Expected decimal number for '{attr_def.name}', got boolean."}
                 )
             try:
-                dec = Decimal(str(value))
-                return float(dec)
+                dec = Decimal(str(value).strip() if isinstance(value, str) else str(value))
             except (InvalidOperation, ValueError, TypeError):
                 raise ValidationError(
                     {attr_def.code: f"Expected decimal number for '{attr_def.name}', got '{value}'."}
                 )
+            if not dec.is_finite():
+                raise ValidationError(
+                    {attr_def.code: f"Expected finite decimal number for '{attr_def.name}', got '{value}'."}
+                )
+            cfg = cat_attr.validation_config or {}
+            if isinstance(cfg, dict):
+                if "min" in cfg and cfg["min"] is not None and dec < Decimal(str(cfg["min"])):
+                    raise ValidationError(
+                        {attr_def.code: f"Value {dec} for '{attr_def.name}' must be >= {cfg['min']}."}
+                    )
+                if "max" in cfg and cfg["max"] is not None and dec > Decimal(str(cfg["max"])):
+                    raise ValidationError(
+                        {attr_def.code: f"Value {dec} for '{attr_def.name}' must be <= {cfg['max']}."}
+                    )
+            return float(dec)
 
         # 4. DATE
         elif dtype == AttributeDefinition.DataType.DATE:
@@ -235,7 +265,14 @@ class DynamicAttributeValidationService:
                 raise ValidationError(
                     {attr_def.code: f"Expected text string for '{attr_def.name}', got {type(value).__name__}."}
                 )
-            return value.strip()
+            cleaned_text = value.strip()
+            cfg = cat_attr.validation_config or {}
+            if isinstance(cfg, dict) and cfg.get("regex"):
+                if not re.search(str(cfg["regex"]), cleaned_text):
+                    raise ValidationError(
+                        {attr_def.code: f"Value '{cleaned_text}' for '{attr_def.name}' does not match required pattern."}
+                    )
+            return cleaned_text
 
         # 6. SELECT (SINGLE)
         elif dtype == AttributeDefinition.DataType.SELECT:
@@ -293,3 +330,98 @@ class DynamicAttributeValidationService:
             return cleaned_list
 
         return value
+
+
+def load_category_visibility_map() -> dict[UUID, tuple[bool, UUID | None]]:
+    """Load category active flags and parent IDs once for O(1) batched ancestry checks."""
+    return {
+        cat_id: (is_active, parent_id)
+        for cat_id, is_active, parent_id in Category.objects.values_list(
+            "id", "is_active", "parent_id"
+        )
+    }
+
+
+def get_public_valid_category_ids(
+    *,
+    category_map: dict[UUID, tuple[bool, UUID | None]] | None = None,
+) -> set[UUID]:
+    """Return category IDs that are active along their entire ancestor hierarchy."""
+    cats_map = category_map if category_map is not None else load_category_visibility_map()
+    valid_ids: set[UUID] = set()
+
+    for cat_id, (is_active, parent_id) in cats_map.items():
+        if not is_active:
+            continue
+        curr_parent = parent_id
+        is_chain_active = True
+        visited: set[UUID] = {cat_id}
+        while curr_parent is not None:
+            if curr_parent in visited or curr_parent not in cats_map:
+                is_chain_active = False
+                break
+            visited.add(curr_parent)
+            p_active, p_parent = cats_map[curr_parent]
+            if not p_active:
+                is_chain_active = False
+                break
+            curr_parent = p_parent
+        if is_chain_active:
+            valid_ids.add(cat_id)
+
+    return valid_ids
+
+
+def validate_catalog_item_visibility(
+    product: Product,
+    variant: ProductVariant | None = None,
+    *,
+    category_map: dict[UUID, tuple[bool, UUID | None]] | None = None,
+) -> tuple[bool, str | None]:
+    """Verify product, variant ownership/status, brand, and full category ancestry are active.
+
+    Passing a preloaded ``category_map`` from ``load_category_visibility_map()`` avoids
+    per-item category queries during batched Cart and Wishlist evaluation.
+    """
+    if variant is not None and variant.product_id != product.pk:
+        return False, "Selected variant does not belong to the specified product."
+
+    if not product.is_active:
+        return False, "Product is inactive."
+
+    if product.brand_id is not None:
+        if not product.brand or not product.brand.is_active:
+            return False, "Brand is inactive."
+
+    if product.category_id is None:
+        return False, "Product category is missing."
+
+    if category_map is not None:
+        curr_id: UUID | None = product.category_id
+        visited: set[UUID] = set()
+        while curr_id is not None:
+            entry = category_map.get(curr_id)
+            if entry is None:
+                return False, "Product category is missing."
+            is_active, parent_id = entry
+            if not is_active:
+                return False, "Category hierarchy contains an inactive category."
+            if curr_id in visited:
+                return False, "Category hierarchy contains a cycle."
+            visited.add(curr_id)
+            curr_id = parent_id
+    else:
+        cat = product.category
+        visited_cats: set[UUID] = set()
+        while cat is not None:
+            if not cat.is_active:
+                return False, "Category hierarchy contains an inactive category."
+            if cat.pk in visited_cats:
+                return False, "Category hierarchy contains a cycle."
+            visited_cats.add(cat.pk)
+            cat = cat.parent
+
+    if variant is not None and not variant.is_active:
+        return False, "Product variant is inactive."
+
+    return True, None

@@ -36,11 +36,11 @@ from .pricing import (
     compute_variant_price_range,
     format_pricing_response,
     get_store_pricing_settings,
-    resolve_effective_tax_and_inclusivity,
     select_price_for_currency,
     serialize_product_price,
     upsert_product_price,
     validate_currency_for_store,
+    validate_price_within_mrp,
 )
 from .services import DynamicAttributeValidationService
 
@@ -500,27 +500,18 @@ class ProductPriceWriteSerializer(serializers.Serializer):
             existing_price.is_tax_inclusive if existing_price else None,
         )
 
-        eff_rate, eff_inclusive = resolve_effective_tax_and_inclusivity(
-            tax_rate=tax_rate,
-            is_tax_inclusive=is_tax_inclusive,
-            store_settings=store_settings,
-        )
-        breakdown = calculate_price_breakdown(
-            mrp=mrp,
-            selling_price=selling_price,
-            tax_percentage=eff_rate,
-            is_tax_inclusive=eff_inclusive,
-            currency=attrs["currency"],
-        )
-        if breakdown["final_price"] > mrp:
-            raise serializers.ValidationError(
-                {
-                    "selling_price": (
-                        f"Final tax-inclusive price ({breakdown['final_price']}) "
-                        f"cannot exceed MRP ({mrp})."
-                    )
-                }
+        try:
+            validate_price_within_mrp(
+                mrp=mrp,
+                selling_price=selling_price,
+                tax_rate=tax_rate,
+                is_tax_inclusive=is_tax_inclusive,
+                currency=attrs["currency"],
+                store_settings=store_settings,
+                field_name="selling_price",
             )
+        except DjangoValidationError as exc:
+            _translate_django_validation_error(exc)
 
         attrs["mrp"] = mrp
         attrs["selling_price"] = selling_price
@@ -700,9 +691,13 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         prices = (
             obj._prefetched_objects_cache["catalog_prices"]
             if hasattr(obj, "_prefetched_objects_cache") and "catalog_prices" in obj._prefetched_objects_cache
-            else obj.catalog_prices.all()
+            else obj.catalog_prices.select_related("tax_rate").all()
         )
-        return select_price_for_currency(prices, currency=currency, include_inactive=False) is not None
+        matched = select_price_for_currency(prices, currency=currency, include_inactive=False)
+        return (
+            serialize_product_price(matched, store_settings=store_settings, include_inactive=False)
+            is not None
+        )
 
     def get_images(self, obj) -> list[dict]:
         request = self.context.get("request")
@@ -1019,8 +1014,8 @@ class BrandSerializer(serializers.ModelSerializer):
 
 class ProductImageSerializer(serializers.ModelSerializer):
     """
-    Product gallery image serializer.
-    Validates file formats, sizes, and respects the primary-image constraint.
+    Product and variant gallery image serializer.
+    Validates file formats, sizes, and product-variant ownership.
     """
 
     product = serializers.PrimaryKeyRelatedField(
@@ -1028,12 +1023,19 @@ class ProductImageSerializer(serializers.ModelSerializer):
         required=False,
         help_text="Product UUID to which this image belongs.",
     )
+    variant = serializers.PrimaryKeyRelatedField(
+        queryset=ProductVariant.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text="Optional ProductVariant UUID for variant-specific gallery images.",
+    )
 
     class Meta:
         model = ProductImage
         fields = [
             "id",
             "product",
+            "variant",
             "image",
             "alt_text",
             "is_primary",
@@ -1042,8 +1044,8 @@ class ProductImageSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
-        # Allow model atomic save() to unmark previous primary images and rely on
-        # database UniqueConstraint 'unique_primary_image_per_product'.
+        # Allow model atomic save() to unmark previous scope primary images; DB partial
+        # unique constraints remain authoritative.
         validators = []
 
     def validate_image(self, value):
@@ -1061,7 +1063,8 @@ class ProductImageSerializer(serializers.ModelSerializer):
 
     def validate(self, data: dict) -> dict:
         """
-        Validates product reference presence on creation (from data, instance, or context).
+        Validates product presence on creation and ensures variant (if set)
+        belongs to the target product.
         """
         product = (
             data.get("product")
@@ -1070,7 +1073,28 @@ class ProductImageSerializer(serializers.ModelSerializer):
         )
         if not product and not self.instance:
             raise serializers.ValidationError({"product": "Product reference is required."})
+
+        variant = data.get(
+            "variant",
+            self.instance.variant if self.instance else self.context.get("variant"),
+        )
+        if variant is not None and product is not None and variant.product_id != product.id:
+            raise serializers.ValidationError(
+                {"variant": f"Variant '{variant.sku}' does not belong to product '{product.name}'."}
+            )
         return data
+
+    def create(self, validated_data: dict) -> ProductImage:
+        try:
+            return super().create(validated_data)
+        except DjangoValidationError as exc:
+            _translate_django_validation_error(exc)
+
+    def update(self, instance: ProductImage, validated_data: dict) -> ProductImage:
+        try:
+            return super().update(instance, validated_data)
+        except DjangoValidationError as exc:
+            _translate_django_validation_error(exc)
 
 
 
@@ -1200,12 +1224,12 @@ class ProductSerializer(serializers.ModelSerializer):
     def get_is_purchasable(self, obj) -> bool:
         if not obj.is_active:
             return False
-        _, currency = self._get_pricing_context()
+        store_settings, currency = self._get_pricing_context()
         variants = (
             list(obj._prefetched_objects_cache["variants"])
             if hasattr(obj, "_prefetched_objects_cache")
             and "variants" in obj._prefetched_objects_cache
-            else list(obj.variants.prefetch_related("catalog_prices").all())
+            else list(obj.variants.prefetch_related("catalog_prices__tax_rate").all())
         )
         if variants:
             for variant in variants:
@@ -1215,11 +1239,14 @@ class ProductSerializer(serializers.ModelSerializer):
                     variant._prefetched_objects_cache["catalog_prices"]
                     if hasattr(variant, "_prefetched_objects_cache")
                     and "catalog_prices" in variant._prefetched_objects_cache
-                    else variant.catalog_prices.all()
+                    else variant.catalog_prices.select_related("tax_rate").all()
                 )
-                if select_price_for_currency(
+                matched = select_price_for_currency(
                     var_prices, currency=currency, include_inactive=False
-                ):
+                )
+                if serialize_product_price(
+                    matched, store_settings=store_settings, include_inactive=False
+                ) is not None:
                     return True
             return False
 
@@ -1227,11 +1254,14 @@ class ProductSerializer(serializers.ModelSerializer):
             obj._prefetched_objects_cache["catalog_prices"]
             if hasattr(obj, "_prefetched_objects_cache")
             and "catalog_prices" in obj._prefetched_objects_cache
-            else obj.catalog_prices.filter(variant__isnull=True)
+            else obj.catalog_prices.filter(variant__isnull=True).select_related("tax_rate")
+        )
+        matched = select_price_for_currency(
+            prod_prices, currency=currency, include_inactive=False
         )
         return (
-            select_price_for_currency(
-                prod_prices, currency=currency, include_inactive=False
+            serialize_product_price(
+                matched, store_settings=store_settings, include_inactive=False
             )
             is not None
         )
@@ -1284,20 +1314,29 @@ class ProductSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
     def get_primary_image(self, obj) -> dict | None:
-        """Returns the primary image representation or the first available image."""
+        """Returns the product-level primary image (or variant/fallback gallery image)."""
         if hasattr(obj, "_prefetched_objects_cache") and "images" in obj._prefetched_objects_cache:
             images = list(obj._prefetched_objects_cache["images"])
-            primary = next((img for img in images if img.is_primary), None)
-            if not primary and images:
-                primary = sorted(
-                    images,
-                    key=lambda img: (
-                        img.display_order,
-                        -img.created_at.timestamp() if img.created_at else 0,
-                    ),
-                )[0]
+            ordered = sorted(
+                images,
+                key=lambda img: (
+                    img.display_order,
+                    -img.created_at.timestamp() if img.created_at else 0,
+                ),
+            )
+            primary = next((img for img in ordered if img.is_primary and img.variant_id is None), None)
+            if not primary:
+                primary = next((img for img in ordered if img.is_primary), None)
+            if not primary:
+                primary = next((img for img in ordered if img.variant_id is None), None)
+            if not primary and ordered:
+                primary = ordered[0]
         else:
-            primary = obj.images.filter(is_primary=True).first()
+            primary = obj.images.filter(variant__isnull=True, is_primary=True).first()
+            if not primary:
+                primary = obj.images.filter(is_primary=True).first()
+            if not primary:
+                primary = obj.images.filter(variant__isnull=True).order_by("display_order", "-created_at").first()
             if not primary:
                 primary = obj.images.order_by("display_order", "-created_at").first()
 
