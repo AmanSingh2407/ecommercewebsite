@@ -1,3 +1,21 @@
-from django.urls import path
+"""URL routing for inventory endpoints."""
 
-urlpatterns = []
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from inventory.views import InventoryViewSet, PublicAvailabilityView
+
+
+app_name = "inventory"
+
+router = DefaultRouter()
+router.register("", InventoryViewSet, basename="inventory")
+
+urlpatterns = [
+    path(
+        "availability/",
+        PublicAvailabilityView.as_view(),
+        name="public-availability",
+    ),
+    path("", include(router.urls)),
+]
