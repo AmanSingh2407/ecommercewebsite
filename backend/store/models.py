@@ -1,7 +1,8 @@
 import uuid
 import zoneinfo
+from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 
 class StoreProfile(models.Model):
@@ -204,20 +205,56 @@ class StoreConfig(models.Model):
             if not self.currency.isalpha() or len(self.currency) != 3:
                 raise ValidationError({"currency": "Currency must be a valid 3-letter ISO code (e.g., INR, USD)."})
 
+        if apps.is_installed("catalog"):
+            from catalog.pricing import (
+                parse_store_pricing_settings,
+                validate_active_prices_for_tax_or_store_change,
+            )
+
+            parsed_settings = parse_store_pricing_settings(
+                self.currency, self.tax_configuration
+            )
+            validate_active_prices_for_tax_or_store_change(
+                store_settings=parsed_settings, lock=False
+            )
+
     def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            if apps.is_installed("catalog"):
+                from catalog.models import ProductPrice
+                from catalog.pricing import acquire_store_config_lock
+
+                acquire_store_config_lock(exclusive=True)
+                StoreConfig.objects.select_for_update().order_by("id").first()
+                list(
+                    ProductPrice.objects.select_for_update(of=("self",))
+                    .filter(is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+            else:
+                StoreConfig.objects.select_for_update().order_by("id").first()
+            self.full_clean()
+            super().save(*args, **kwargs)
 
     @classmethod
     def get_solo(cls):
         """
-        Retrieves the single active StoreConfig or creates a default one.
+        Retrieves the single active StoreConfig or creates a default one safely.
         """
         instance = cls.objects.first()
-        if not instance:
-            instance = cls.objects.create(
+        if instance is not None:
+            return instance
+        with transaction.atomic():
+            if apps.is_installed("catalog"):
+                from catalog.pricing import acquire_store_config_lock
+
+                acquire_store_config_lock(exclusive=True)
+            instance = cls.objects.first()
+            if instance is not None:
+                return instance
+            return cls.objects.create(
                 currency="INR",
                 timezone="Asia/Kolkata",
                 vendor_mode=cls.VendorMode.SINGLE_VENDOR,
             )
-        return instance

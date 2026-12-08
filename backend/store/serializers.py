@@ -1,4 +1,5 @@
 import zoneinfo
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from .models import StoreProfile, StoreConfig
 
@@ -102,6 +103,20 @@ class StoreConfigSerializer(serializers.ModelSerializer):
         if len(value) != len(set(value)):
             raise serializers.ValidationError("Duplicate modules are not permitted.")
         return value
+
+    def create(self, validated_data):
+        try:
+            return super().create(validated_data)
+        except DjangoValidationError as exc:
+            detail = exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            raise serializers.ValidationError(detail) from exc
+
+    def update(self, instance, validated_data):
+        try:
+            return super().update(instance, validated_data)
+        except DjangoValidationError as exc:
+            detail = exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            raise serializers.ValidationError(detail) from exc
 
 
 class StoreConfigPublicSerializer(serializers.ModelSerializer):
