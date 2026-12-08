@@ -2,14 +2,72 @@ services:
   db:
     image: postgres:16
     container_name: ecom_db
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: ecom
-      POSTGRES_USER: ecom
-      POSTGRES_PASSWORD: ecom123
+      POSTGRES_DB: ${DOCKER_DB_NAME:-ecom}
+      POSTGRES_USER: ${DOCKER_DB_USER:-ecom}
+      POSTGRES_PASSWORD: ${DOCKER_DB_PASSWORD:-ecom123}
     ports:
-      - "5432:5432"
+      - "${DOCKER_DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DOCKER_DB_USER:-ecom} -d ${DOCKER_DB_NAME:-ecom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ecom_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      SECRET_KEY: ${DOCKER_SECRET_KEY:-django-insecure-docker-dev-change-in-production-key-987654321}
+      DEBUG: ${DOCKER_DEBUG:-False}
+      ALLOWED_HOSTS: ${DOCKER_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      CSRF_TRUSTED_ORIGINS: ${DOCKER_CSRF_TRUSTED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      DB_NAME: ${DOCKER_DB_NAME:-ecom}
+      DB_USER: ${DOCKER_DB_USER:-ecom}
+      DB_PASSWORD: ${DOCKER_DB_PASSWORD:-ecom123}
+      DB_HOST: db
+      DB_PORT: 5432
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      RUN_COLLECTSTATIC: ${RUN_COLLECTSTATIC:-true}
+    volumes:
+      - static_volume:/app/staticfiles
+      - media_volume:/app/media
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/schema/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: ecom_nginx
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${DOCKER_HTTP_PORT:-8000}:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - static_volume:/app/staticfiles:ro
+      - media_volume:/app/media:ro
 
 volumes:
   pgdata:
+  static_volume:
+  media_volume:
