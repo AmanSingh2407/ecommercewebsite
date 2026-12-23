@@ -1040,6 +1040,18 @@ class ProductViewSet(viewsets.ModelViewSet):
 
 
     # NESTED PRODUCT IMAGE ACTIONS
+    @extend_schema(methods=["GET"], tags=["Catalog - Products"],
+                   parameters=[OpenApiParameter("variant", str, description="Variant UUID or null for product images.")],
+                   responses={200: ProductImageSerializer(many=True)})
+    @extend_schema(methods=["POST"], tags=["Catalog - Products"],
+                   request={"multipart/form-data": {
+                       "type": "object", "required": ["image"], "properties": {
+                           "image": {"type": "string", "format": "binary"},
+                           "variant": {"type": "string", "format": "uuid"},
+                           "alt_text": {"type": "string"}, "is_primary": {"type": "boolean"},
+                           "display_order": {"type": "integer"},
+                       },
+                   }}, responses={201: ProductImageSerializer})
     @action(detail=True, methods=["get", "post"], url_path="images")
     def images(self, request, pk=None):
         """
@@ -1147,11 +1159,10 @@ class ProductViewSet(viewsets.ModelViewSet):
         serializer = ProductImageSerializer(image, context={"request": request})
         return Response(serializer.data)
 
-    @extend_schema(
-        tags=["Catalog - Products"],
-        summary="List or create variants for a product",
-        responses={200: ProductVariantSerializer(many=True), 201: ProductVariantSerializer},
-    )
+    @extend_schema(methods=["GET"], tags=["Catalog - Products"],
+                   responses={200: ProductVariantSerializer(many=True)})
+    @extend_schema(methods=["POST"], tags=["Catalog - Products"],
+                   request=ProductVariantSerializer, responses={201: ProductVariantSerializer})
     @action(detail=True, methods=["get", "post"], url_path="variants")
     def variants(self, request, pk=None):
         """

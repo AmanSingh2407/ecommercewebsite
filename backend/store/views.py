@@ -1,3 +1,4 @@
+from authorization.permissions import HasDynamicPermission
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
@@ -42,7 +43,7 @@ class StoreProfileView(generics.RetrieveUpdateAPIView):
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsStoreAdmin()]
+        return [permissions.IsAuthenticated(), IsStoreAdmin(), HasDynamicPermission("store.profile.update")]
 
     def get_object(self):
         return StoreProfile.get_solo()
@@ -57,7 +58,9 @@ class StoreConfigView(generics.RetrieveUpdateAPIView):
     - Restricted to store administrators and staff.
     """
     serializer_class = StoreConfigSerializer
-    permission_classes = [permissions.IsAuthenticated, IsStoreAdmin]
+    def get_permissions(self):
+        action = "view" if self.request.method in permissions.SAFE_METHODS else "update"
+        return [permissions.IsAuthenticated(), IsStoreAdmin(), HasDynamicPermission(f"store.config.{action}")]
 
     def get_object(self):
         return StoreConfig.get_solo()

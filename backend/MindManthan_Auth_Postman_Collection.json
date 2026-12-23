@@ -1,310 +1,741 @@
 {
   "info": {
-    "name": "MindManthan - Authentication & Google OAuth API Suite",
-    "_postman_id": "a9b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-    "description": "Comprehensive API test suite for MindManthan Authentication, Google OAuth 2.0, Two-Step OTP Login, and SimpleJWT lifecycle.",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    "name": "MindManthan - Authentication",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Select a private copy of the example environment. Populate variables before sending. COD only. Use a fresh idempotency_key per purchase and reuse for retries. Send individual requests against a development database. Do not run all folders."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "type": "string",
+        "value": "{{access_token}}"
+      }
+    ]
   },
   "variable": [
     {
       "key": "base_url",
-      "value": "http://127.0.0.1:8000",
-      "type": "string"
-    },
-    {
-      "key": "access_token",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "refresh_token",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "challenge_id",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "otp_code",
-      "value": "123456",
-      "type": "string"
-    },
-    {
-      "key": "google_id_token",
-      "value": "<ENTER_GOOGLE_ID_TOKEN>",
-      "type": "string"
+      "value": "http://localhost:8000"
     }
   ],
   "item": [
     {
-      "name": "1. Google OAuth 2.0",
+      "name": "Accounts",
       "item": [
         {
-          "name": "Google Login (OAuth 2.0 ID Token)",
+          "name": "POST /api/v1/accounts/change-password/",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/change-password/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "change-password",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Allows an authenticated user to change their password.\nInvalidates outstanding JWT sessions upon successful update.\nOpenAPI: v1_accounts_change_password_create\nResponses: 200\nWritable fields: old_password, new_password, new_password_confirm",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id_token\": \"{{google_id_token}}\"\n}"
+              "raw": "{\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\",\n  \"old_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/forgot-password/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/forgot-password/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "forgot-password",
+                ""
+              ]
             },
+            "header": [],
+            "description": "Generates a secure password reset token and dispatches reset instructions.\nPrevents email enumeration by returning a generic success message.\nOpenAPI: v1_accounts_forgot_password_create\nResponses: 200\nWritable fields: email",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/google/",
+          "request": {
+            "method": "POST",
             "url": {
               "raw": "{{base_url}}/api/v1/accounts/google/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "google", ""]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "google",
+                ""
+              ]
             },
-            "description": "Exchanges a verified Google OAuth 2.0 ID Token for MindManthan JWT tokens."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "if (pm.response.code === 200) {",
-                  "    var data = pm.response.json();",
-                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
-                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
-                  "    if (data.challenge_id) pm.collectionVariables.set('challenge_id', data.challenge_id);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "2. Two-Step Login (2FA Password + OTP)",
-      "item": [
-        {
-          "name": "Step 1: Initiate Login Challenge",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
+            "description": "Authenticates or registers a customer using Google OAuth 2.0 ID Token.\nValidates token signature and issuer against Google's tokeninfo endpoint,\nlinks existing accounts safely by verified email, and returns MindManthan JWT tokens.\nOpenAPI: v1_accounts_google_create\nResponses: 200, 400\nWritable fields: id_token",
+            "auth": {
+              "type": "noauth"
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"coder.hk07@gmail.com\",\n  \"password\": \"Prince@123\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/api/v1/accounts/login/otp/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "login", "otp", ""]
-            },
-            "description": "Validates credentials and dispatches a 6-digit OTP challenge."
+              "raw": "{\n  \"id_token\": \"{{google_id_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 200) {",
-                  "    var data = pm.response.json();",
-                  "    if (data.challenge_id) pm.collectionVariables.set('challenge_id', data.challenge_id);",
-                  "    if (data.dev_otp) pm.collectionVariables.set('otp_code', data.dev_otp);",
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
                   "}"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Step 2: Verify OTP Challenge",
+          "name": "POST /api/v1/accounts/login/",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\",\n  \"otp\": \"{{otp_code}}\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/api/v1/accounts/login/otp/verify/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "login", "otp", "verify", ""]
-            },
-            "description": "Verifies 6-digit OTP and issues final JWT tokens."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "if (pm.response.code === 200) {",
-                  "    var data = pm.response.json();",
-                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
-                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ]
-        },
-        {
-          "name": "Step 1b: Resend Login Challenge OTP",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/api/v1/accounts/login/otp/resend/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "login", "otp", "resend", ""]
-            },
-            "description": "Resends a fresh OTP code subject to a 60-second cooldown."
-          }
-        }
-      ]
-    },
-    {
-      "name": "3. Direct Email & Password Login",
-      "item": [
-        {
-          "name": "Standard Login (Email + Password)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"coder.hk07@gmail.com\",\n  \"password\": \"Prince@123\"\n}"
-            },
             "url": {
               "raw": "{{base_url}}/api/v1/accounts/login/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "login", ""]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "login",
+                ""
+              ]
             },
-            "description": "Direct login endpoint returning JWT access and refresh tokens."
+            "header": [],
+            "description": "Authenticates user with email and password.\nEnforces account status (active/suspended/blocked) and temporary lockout.\nReturns access token, refresh token, and user roles.\nOpenAPI: v1_accounts_login_create\nResponses: 200\nWritable fields: email, password",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 200) {",
-                  "    var data = pm.response.json();",
-                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
-                  "    if (data.refresh) pm.collectionVariables.set('refresh_token', data.refresh);",
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
                   "}"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
-        }
-      ]
-    },
-    {
-      "name": "4. SimpleJWT Lifecycle",
-      "item": [
+        },
         {
-          "name": "Get User Profile (Protected)",
+          "name": "POST /api/v1/accounts/login/otp/",
           "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
+            "method": "POST",
             "url": {
-              "raw": "{{base_url}}/api/v1/accounts/profile/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "profile", ""]
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "login",
+                "otp",
+                ""
+              ]
             },
-            "description": "Tests access token authorization against a protected resource."
+            "header": [],
+            "description": "Step 1 of Two-Step Login: Verifies email & password credentials,\nvalidates that the user holds a verified phone number, and dispatches a 6-digit OTP challenge.\nDoes NOT issue final JWT tokens.\nOpenAPI: v1_accounts_login_otp_create\nResponses: 200, 400\nWritable fields: email, password",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/accounts/login/otp/resend/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/resend/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "login",
+                "otp",
+                "resend",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Resends a new 6-digit OTP code for an active login challenge.\nEnforces a strict 60-second cooldown between resend requests.\nOpenAPI: v1_accounts_login_otp_resend_create\nResponses: 200, 400\nWritable fields: challenge_id",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/accounts/login/otp/verify/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/login/otp/verify/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "login",
+                "otp",
+                "verify",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Step 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.\nEnforces maximum 5 attempts. Issues final JWT access and refresh tokens upon success.\nOpenAPI: v1_accounts_login_otp_verify_create\nResponses: 200, 400\nWritable fields: challenge_id, otp",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\",\n  \"otp\": \"{{otp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/accounts/logout/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/logout/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "logout",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Logs out the user by blacklisting their provided refresh token.\nOpenAPI: v1_accounts_logout_create\nResponses: 200\nWritable fields: refresh",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  pm.environment.unset(\"access_token\");",
+                  "  pm.environment.unset(\"refresh_token\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/accounts/otp/send/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/otp/send/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "otp",
+                "send",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Generates and dispatches a 6-digit numeric OTP code to the user's phone.\nEnforces a strict 60-second cooldown between requests.\nOpenAPI: v1_accounts_otp_send_create\nResponses: 200\nWritable fields: phone",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         },
         {
-          "name": "Refresh Access Token",
+          "name": "POST /api/v1/accounts/otp/verify/",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/otp/verify/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "otp",
+                "verify",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Validates a 6-digit OTP code against the secure hashed cache.\nEnforces a maximum of 3 failed attempts before token invalidation.\nOpenAPI: v1_accounts_otp_verify_create\nResponses: 200\nWritable fields: otp",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
+              "raw": "{\n  \"otp\": \"{{otp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/v1/accounts/profile/",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile",
+                ""
+              ]
             },
+            "header": [],
+            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_retrieve\nResponses: 200"
+          }
+        },
+        {
+          "name": "PUT /api/v1/accounts/profile/",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_update\nResponses: 200\nWritable fields: first_name, last_name, phone",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"{{first_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /api/v1/accounts/profile/",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_partial_update\nResponses: 200\nWritable fields: first_name, last_name, phone",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"{{first_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/register/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/register/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "register",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Public customer registration endpoint.\nCreates a new customer identity without multi-tenant constraints.\nDispatches email verification token upon creation.\nOpenAPI: v1_accounts_register_create\nResponses: 201\nWritable fields: email, first_name, last_name, phone, password, password2",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"first_name\": \"{{first_name}}\",\n  \"password\": \"{{password}}\",\n  \"password2\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/resend-verification/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/resend-verification/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "resend-verification",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Dispatches a new email verification link to an unverified user.\nAlways returns 200 OK with a generic message to prevent account enumeration.\nOpenAPI: v1_accounts_resend_verification_create\nResponses: 200\nWritable fields: email",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/reset-password/",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/reset-password/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "reset-password",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Validates a cryptographic reset token and sets a new password.\nOpenAPI: v1_accounts_reset_password_create\nResponses: 200\nWritable fields: uid, token, new_password, new_password_confirm",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\",\n  \"token\": \"{{verification_token}}\",\n  \"uid\": \"{{uid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/token/refresh/",
+          "request": {
+            "method": "POST",
             "url": {
               "raw": "{{base_url}}/api/v1/accounts/token/refresh/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "token", "refresh", ""]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "token",
+                "refresh",
+                ""
+              ]
             },
-            "description": "Rotates or issues a new short-lived access token."
+            "header": [],
+            "description": "Refreshes an expired JWT access token using a valid refresh token.\nOpenAPI: v1_accounts_token_refresh_create\nResponses: 200\nWritable fields: refresh",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 200) {",
-                  "    var data = pm.response.json();",
-                  "    if (data.access) pm.collectionVariables.set('access_token', data.access);",
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.access) pm.environment.set(\"access_token\", d.access);",
+                  "  if (d.refresh) pm.environment.set(\"refresh_token\", d.refresh);",
+                  "  if (d.challenge_id) pm.environment.set(\"challenge_id\", d.challenge_id);",
                   "}"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Logout (Blacklist Refresh Token)",
+          "name": "GET /api/v1/accounts/verify-email/",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/verify-email/?token={{verification_token}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "verify-email",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{verification_token}}",
+                  "disabled": false
+                }
+              ]
+            },
+            "header": [],
+            "description": "Validates a cryptographic email verification token and marks user's email as verified.\nSupports GET query parameters (?token=...) or POST body ({\"token\": ...}).\nOpenAPI: v1_accounts_verify_email_retrieve\nResponses: 200",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/accounts/verify-email/",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/verify-email/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "verify-email",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Validates a cryptographic email verification token and marks user's email as verified.\nSupports GET query parameters (?token=...) or POST body ({\"token\": ...}).\nOpenAPI: v1_accounts_verify_email_create\nResponses: 200\nWritable fields: email, otp, token",
+            "auth": {
+              "type": "noauth"
+            },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/api/v1/accounts/logout/",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "accounts", "logout", ""]
-            },
-            "description": "Blacklists the refresh token to prevent further token issuance."
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         }
       ]

@@ -218,11 +218,11 @@ class EmailVerificationServiceTestCase(SimpleTestCase):
         self.assertIsInstance(token, str)
 
         with patch("accounts.services.User.objects.get", return_value=user), \
-             patch.object(user, "save") as mock_save:
+             patch("accounts.services.User.objects.filter") as mock_filter:
             verified_user = EmailVerificationService.verify_token(token)
             self.assertEqual(verified_user.id, 42)
             self.assertTrue(verified_user.email_verified)
-            mock_save.assert_called_once_with(update_fields=["email_verified", "is_active", "status", "updated_at"])
+            mock_filter.return_value.update.assert_called_once()
 
     def test_tampered_token_rejected(self):
         tampered_token = "invalid:token:signature"
@@ -260,6 +260,7 @@ class EmailVerificationServiceTestCase(SimpleTestCase):
             mock_save.assert_not_called()
 
 
+@override_settings(DEBUG=True, DEV_AUTH_ENABLED=True, SMS_GATEWAY_CONFIGURED=False)
 class PhoneOTPServiceTestCase(SimpleTestCase):
     """
     Unit tests for PhoneOTPService OTP generation, cache hashing, and verification.
@@ -576,6 +577,7 @@ class GoogleAuthServiceTestCase(SimpleTestCase):
         self.assertIn("suspended", str(ctx.exception))
 
 
+@override_settings(DEBUG=True, DEV_AUTH_ENABLED=True, SMS_GATEWAY_CONFIGURED=False)
 class TwoStepLoginServiceTestCase(SimpleTestCase):
     """
     Unit tests for TwoStepLoginService (2FA Password + Phone OTP).
@@ -791,7 +793,7 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
             self.assertTrue(verified_user.email_verified)
             self.assertTrue(verified_user.is_active)
             self.assertEqual(verified_user.status, User.AccountStatus.ACTIVE)
-            mock_save.assert_called_once_with(update_fields=["email_verified", "is_active", "status", "updated_at"])
+            mock_filter.return_value.update.assert_called_once()
 
     def test_verify_email_otp_wrong_code_decrements_attempts(self):
         user = User(id=104, email="wrong@example.com", email_verified=False)
@@ -820,7 +822,7 @@ class RegistrationEmailOTPTestCase(SimpleTestCase):
             self.assertIn("Maximum verification attempts exceeded", str(ctx.exception))
 
     def test_reused_email_otp_rejected(self):
-        user = User(id=106, email="reuse@example.com", email_verified=False, is_active=False)
+        user = User(id=106, email="reuse@example.com", email_verified=False, is_active=False, status=User.AccountStatus.INACTIVE)
         res = EmailVerificationService.send_verification_otp(user)
         self.assertNotIn("dev_otp", res)
         otp_code = self._extract_otp_from_outbox()

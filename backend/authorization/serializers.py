@@ -49,6 +49,9 @@ class RoleSerializer(serializers.ModelSerializer):
 
     def validate_code(self, value):
         value = value.strip().lower()
+        from .management.commands.seed_rbac import SYSTEM_ROLES
+        if value in {role["code"] for role in SYSTEM_ROLES}:
+            raise serializers.ValidationError("Reserved system role code.")
         if not value.replace("_", "").isalnum():
             raise serializers.ValidationError("Role code must contain only lowercase letters, numbers, and underscores.")
         return value

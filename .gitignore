@@ -44,3 +44,36 @@ backend/staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 8. Reviewed environment templates and local credentials
+!.env.docker.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.ppk
+id_rsa
+id_ed25519
+credentials.json
+service-account*.json
+.aws/
+
+# 9. Backups, local databases and runtime artifacts
+/backups/
+*.dump
+*.backup
+*.sql.gz
+*.sql.bz2
+*.sqlite
+*.db
+*.sqlite3-*
+*.sqlite-*
+*.db-*
+*.log.[0-9]*
+.coverage
+htmlcov/
+
+# 10. Local Postman environments
+*.postman_environment.json
+!*.postman_environment.example.json

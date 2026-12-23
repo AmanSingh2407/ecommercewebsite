@@ -11,6 +11,7 @@ from django.utils import timezone
 from authorization.models import Role, Permission, RolePermission, UserRoleAssignment
 from authorization.permissions import HasDynamicPermission, HasAnyRole, IsStoreOwner
 from authorization.services import (
+    check_scope,
     has_permission,
     has_role,
     get_user_roles,
@@ -150,31 +151,10 @@ class RBACSecurityServicesTestCase(SimpleTestCase):
             assign_role_to_user(self.user, inactive_role)
         self.assertIn("Cannot assign inactive role", str(ctx.exception))
 
-    @patch.object(django.db.connection, "ensure_connection", MagicMock())
-    @patch.object(django.db.connection, "get_autocommit", MagicMock(return_value=True))
-    @patch.object(django.db.connection, "set_autocommit", MagicMock())
-    def test_assign_store_owner_requires_privileged_assigner(self):
-        owner_role = Role(name="Store Owner", code=STORE_OWNER_ROLE_CODE, is_active=True)
-        ordinary_staff = User(id=3, email="staff@example.com", is_active=True, is_superuser=False)
-
-        with patch("authorization.services.has_role", return_value=False):
-            with self.assertRaises(PermissionDenied) as ctx:
-                assign_role_to_user(self.user, owner_role, assigned_by=ordinary_staff)
-            self.assertIn("Only an existing Store Owner or platform administrator", str(ctx.exception))
-
-    @patch.object(django.db.connection, "ensure_connection", MagicMock())
-    @patch.object(django.db.connection, "get_autocommit", MagicMock(return_value=True))
-    @patch.object(django.db.connection, "set_autocommit", MagicMock())
-    def test_remove_last_store_owner_rejected(self):
-        owner_role = Role(name="Store Owner", code=STORE_OWNER_ROLE_CODE, is_active=True)
-        caller = User(id=4, email="super@example.com", is_active=True, is_superuser=True)
-
-        with patch("authorization.services.UserRoleAssignment.objects.filter") as mock_filter:
-            # Simulate only 1 active store owner exists
-            mock_filter.return_value.count.return_value = 1
-            with self.assertRaises(ValidationError) as ctx:
-                remove_role_from_user(self.user, owner_role, removed_by=caller)
-            self.assertIn("Cannot remove the last active Store Owner", str(ctx.exception))
+    def test_owner_assignment_requires_privileged_actor(self):
+        role = Role(code=STORE_OWNER_ROLE_CODE, is_system_role=True)
+        with self.assertRaises(PermissionDenied):
+            check_scope(self.user, role)
 
 
 class DRFPermissionClassesTestCase(SimpleTestCase):

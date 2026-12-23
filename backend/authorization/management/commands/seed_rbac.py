@@ -94,6 +94,10 @@ MODULE_PERMISSIONS = [
     ("store", "config.update", "Update Store Configuration", "update"),
 
     # Authorization & RBAC
+    ("accounts", "staff.view", "View Staff", "view"),
+    ("accounts", "staff.create", "Create Staff", "create"),
+    ("accounts", "staff.update", "Update Staff", "update"),
+    ("accounts", "staff.deactivate", "Deactivate Staff", "deactivate"),
     ("authorization", "role.view", "View Roles", "view"),
     ("authorization", "role.create", "Create Roles", "create"),
     ("authorization", "role.update", "Update Roles", "update"),
@@ -131,6 +135,15 @@ MODULE_PERMISSIONS = [
     ("shipping", "shipment.view", "View Shipments", "view"),
     ("shipping", "shipment.manage", "Manage Shipments", "manage"),
     ("shipping", "delivery.update", "Update Delivery Status", "update"),
+
+    *[
+        ("shipping", f"{resource}.{action}", f"{action.title()} Shipping {label}", action)
+        for resource, label in (
+            ("zone", "Zones"), ("zone_rule", "Zone Rules"),
+            ("method", "Methods"), ("rate", "Rates"),
+        )
+        for action in ("view", "create", "update", "activate", "deactivate")
+    ],
 
     # Customers
     ("customers", "customer.view", "View Customers", "view"),
@@ -194,13 +207,16 @@ class Command(BaseCommand):
             "store_owner": all_perm_codes,
             "store_admin": all_perm_codes,
             "store_manager": {
-                c for c in all_perm_codes if not c.startswith("authorization.role") and not c.startswith("store.config")
+                c for c in all_perm_codes if not c.startswith(("authorization.role", "accounts.staff.")) and not c.startswith("store.config")
             },
             "product_manager": {
                 c for c in all_perm_codes if c.startswith("catalog.") or c.startswith("pricing.") or c.startswith("inventory.")
             },
             "order_manager": {
-                c for c in all_perm_codes if c.startswith("orders.") or c.startswith("shipping.") or c.startswith("customers.")
+                c for c in all_perm_codes if c.startswith(("orders.", "customers."))
+            } | {
+                "shipping.shipment.view", "shipping.shipment.manage", "shipping.delivery.update",
+                "shipping.zone.view", "shipping.zone_rule.view", "shipping.method.view", "shipping.rate.view"
             },
             "inventory_manager": {
                 c for c in all_perm_codes if c.startswith("inventory.") or c.startswith("warehouses.") or c.startswith("catalog.product.view")
@@ -210,6 +226,7 @@ class Command(BaseCommand):
             },
             "finance_manager": {
                 c for c in all_perm_codes if c.startswith("payments.") or c.startswith("reports.") or c.startswith("orders.order.view")
+                or c == "shipping.rate.view"
             },
             "support_agent": {
                 "orders.order.view", "shipping.shipment.view", "customers.customer.view", "catalog.product.view"

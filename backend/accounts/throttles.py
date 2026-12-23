@@ -1,37 +1,37 @@
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import UserRateThrottle
 
 
-class LoginRateThrottle(ScopedRateThrottle):
+class LoginRateThrottle(UserRateThrottle):
     scope = "auth_login"
 
 
-class RegisterRateThrottle(ScopedRateThrottle):
+class RegisterRateThrottle(UserRateThrottle):
     scope = "auth_register"
 
 
-class PasswordResetRateThrottle(ScopedRateThrottle):
+class PasswordResetRateThrottle(UserRateThrottle):
     scope = "auth_password_reset"
 
 
-class EmailVerifyRateThrottle(ScopedRateThrottle):
+class EmailVerifyRateThrottle(UserRateThrottle):
     scope = "auth_email_verify"
 
 
-class OTPSendRateThrottle(ScopedRateThrottle):
+class OTPSendRateThrottle(UserRateThrottle):
     scope = "auth_otp_send"
 
 
-class OTPVerifyRateThrottle(ScopedRateThrottle):
+class OTPVerifyRateThrottle(UserRateThrottle):
     scope = "auth_otp_verify"
 
 
-class GoogleRateThrottle(ScopedRateThrottle):
+class GoogleRateThrottle(UserRateThrottle):
     scope = "auth_google"
 
 
-class LoginOTPChallengeRateThrottle(ScopedRateThrottle):
+class LoginOTPChallengeRateThrottle(UserRateThrottle):
     scope = "auth_login_otp_challenge"
 
 
-class LoginOTPVerifyRateThrottle(ScopedRateThrottle):
+class LoginOTPVerifyRateThrottle(UserRateThrottle):
     scope = "auth_login_otp_verify"

@@ -1,3 +1,4 @@
+from django.core.exceptions import ImproperlyConfigured
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -10,11 +11,27 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # ENVIRONMENT CONFIGURATION
 env = environ.Env()
-if (BASE_DIR / ".env").exists():
+if env("APP_ENV", default="development") == "development" and (BASE_DIR / ".env").exists():
     environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
+APP_ENV = env("APP_ENV", default="development")
+if APP_ENV not in {"development", "production"}:
+    raise ImproperlyConfigured("APP_ENV must be development or production.")
+if not SECRET_KEY.strip() or not env("DB_PASSWORD").strip():
+    raise ImproperlyConfigured("SECRET_KEY and DB_PASSWORD are required.")
+if APP_ENV == "production":
+    if DEBUG or len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith("django-insecure-"):
+        raise ImproperlyConfigured("Production requires DEBUG off and a strong external SECRET_KEY.")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+DEV_AUTH_ENABLED = APP_ENV == "development" and DEBUG and env.bool("DEV_AUTH_ENABLED", default=False)
+TRUST_NGINX_PROXY = env.bool("TRUST_NGINX_PROXY", default=False)
+if env("CACHE_URL", default="") and "test" not in sys.argv:
+    CACHES = {"default": env.cache("CACHE_URL")}
+
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
@@ -133,6 +150,7 @@ if "test" in sys.argv:
 
 # SIMPLE JWT CONFIGURATION
 SIMPLE_JWT = {
+    "USER_AUTHENTICATION_RULE": "accounts.authentication.account_can_authenticate",
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
@@ -180,10 +198,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # DJANGO REST FRAMEWORK
 REST_FRAMEWORK = {
+    "NUM_PROXIES": 1 if TRUST_NGINX_PROXY else 0,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "accounts.authentication.AccountJWTAuthentication",
     ],
 
     "DEFAULT_PERMISSION_CLASSES": [
@@ -196,6 +215,14 @@ REST_FRAMEWORK = {
     ],
 
     "DEFAULT_THROTTLE_RATES": {
+        "checkout_read": env("CHECKOUT_READ_RATE", default="60/minute"),
+        "checkout_preview": env("CHECKOUT_PREVIEW_RATE", default="20/minute"),
+        "orders_read": env("ORDERS_READ_RATE", default="120/minute"),
+        "orders_write": env("ORDERS_WRITE_RATE", default="10/minute"),
+        "cart_write": env("CART_WRITE_RATE", default="60/minute"),
+        "cart_guest_token": env("CART_GUEST_TOKEN_RATE", default="30/minute"),
+        "cart_create": env("CART_CREATE_RATE", default="10/minute"),
+        "cart_merge": env("CART_MERGE_RATE", default="10/minute"),
         "anon": env("THROTTLE_RATE_ANON", default="100/minute"),
         "user": env("THROTTLE_RATE_USER", default="1000/minute"),
         "auth_login": env("THROTTLE_RATE_LOGIN", default="10/minute"),
@@ -276,7 +303,14 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
+        "OrderStatusEnum": "orders.models.OrderStatus",
+        "OrderPaymentMethodEnum": "orders.models.PaymentMethod",
+        "CustomerPlacementMethodEnum": ["COD"],
         "UserAccountStatusEnum": "accounts.models.USER_ACCOUNT_STATUS_CHOICES",
         "TenantStatusEnum": "tenants.models.TENANT_STATUS_CHOICES",
     },
 }
+
+CART_GUEST_TTL_DAYS = env.int("CART_GUEST_TTL_DAYS", default=30)
+CART_MAX_UNIQUE_ITEMS = env.int("CART_MAX_UNIQUE_ITEMS", default=50)
+MAX_CART_ITEM_QUANTITY = env.int("MAX_CART_ITEM_QUANTITY", default=100)

@@ -1,3 +1,6 @@
+from django.contrib.auth.admin import GroupAdmin
+from django.contrib.auth.models import Group
+from authorization.permissions import SuperuserAdminWrites
 
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
@@ -6,7 +9,7 @@ from .models import User, Address
 
 
 @admin.register(User)
-class CustomUserAdmin(UserAdmin):
+class CustomUserAdmin(SuperuserAdminWrites, UserAdmin):
 
     ordering = ("email",)
 
@@ -138,3 +141,11 @@ class AddressAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+# A staff member with Django change_group could otherwise grant their own group privileges.
+admin.site.unregister(Group)
+
+
+@admin.register(Group)
+class ProtectedGroupAdmin(SuperuserAdminWrites, GroupAdmin):
+    pass

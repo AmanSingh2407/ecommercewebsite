@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model, authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
@@ -6,6 +7,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import Address
+from .services import record_login_failure
 from authorization.models import Role, UserRoleAssignment
 from authorization.services import get_user_roles, assign_role_to_user, remove_role_from_user
 
@@ -19,8 +21,8 @@ def get_client_ip(request):
     if not request:
         return None
     x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
-    if x_forwarded_for:
-        return x_forwarded_for.split(",")[0].strip()
+    if settings.TRUST_NGINX_PROXY and x_forwarded_for:
+        return x_forwarded_for.split(",")[-1].strip()
     return request.META.get("REMOTE_ADDR")
 
 
@@ -117,12 +119,12 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         if not authenticated_user:
             if user:
                 # Track failed attempt and trigger lockout if threshold is exceeded
-                user.failed_login_attempts += 1
-                if user.failed_login_attempts >= 5:
-                    user.locked_until = timezone.now() + timezone.timedelta(minutes=15)
-                user.save(update_fields=["failed_login_attempts", "locked_until", "updated_at"])
+                record_login_failure(user)
 
             raise serializers.ValidationError("Invalid email or password.")
+
+        if authenticated_user.status != User.AccountStatus.ACTIVE or authenticated_user.is_account_locked or not authenticated_user.email_verified:
+            raise serializers.ValidationError("Account unavailable.")
 
         #Successful authentication: Reset failed counters and log IP
         authenticated_user.failed_login_attempts = 0
@@ -219,8 +221,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         new_phone = validated_data.get("phone")
         if new_phone is not None and new_phone != instance.phone:
-            instance.phone_verified = False
-        return super().update(instance, validated_data)
+            validated_data["phone_verified"] = False
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save(update_fields=[*validated_data, "updated_at"])
+        return instance
 
 
 
@@ -356,8 +361,8 @@ class LoginOTPVerifySerializer(serializers.Serializer):
     """
     Step 2: OTP verification for Two-Step (2FA) Login.
     """
-    challenge_id = serializers.CharField(
-        required=True,
+    challenge_id = serializers.RegexField(
+        regex=r"^[0-9a-f]{32}$", required=True,
         help_text="Temporary challenge identifier received from Step 1."
     )
     otp = serializers.CharField(
@@ -378,8 +383,8 @@ class LoginOTPResendSerializer(serializers.Serializer):
     """
     Resend OTP for an existing active Two-Step Login challenge.
     """
-    challenge_id = serializers.CharField(
-        required=True,
+    challenge_id = serializers.RegexField(
+        regex=r"^[0-9a-f]{32}$", required=True,
         help_text="Temporary challenge identifier received from Step 1."
     )
 
@@ -473,6 +478,10 @@ class StaffCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("A user with this email address already exists.")
         return value
 
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
     def validate_role_codes(self, value):
         if not value:
             raise serializers.ValidationError("At least one role code must be provided.")
@@ -500,7 +509,5 @@ class StaffUpdateSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "phone",
-            "status",
-            "is_active",
             "role_codes",
         ]

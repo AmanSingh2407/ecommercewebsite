@@ -6,9 +6,9 @@ services:
     environment:
       POSTGRES_DB: ${DOCKER_DB_NAME:-ecom}
       POSTGRES_USER: ${DOCKER_DB_USER:-ecom}
-      POSTGRES_PASSWORD: ${DOCKER_DB_PASSWORD:-ecom123}
+      POSTGRES_PASSWORD: ${DOCKER_DB_PASSWORD:?Set DOCKER_DB_PASSWORD externally}
     ports:
-      - "${DOCKER_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${DOCKER_DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -30,13 +30,15 @@ services:
       - path: .env.docker
         required: false
     environment:
-      SECRET_KEY: ${DOCKER_SECRET_KEY:-django-insecure-docker-dev-change-in-production-key-987654321}
+      APP_ENV: ${APP_ENV:-development}
+      TRUST_NGINX_PROXY: "true"
+      SECRET_KEY: ${DOCKER_SECRET_KEY:?Set DOCKER_SECRET_KEY externally}
       DEBUG: ${DOCKER_DEBUG:-False}
       ALLOWED_HOSTS: ${DOCKER_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       CSRF_TRUSTED_ORIGINS: ${DOCKER_CSRF_TRUSTED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
       DB_NAME: ${DOCKER_DB_NAME:-ecom}
       DB_USER: ${DOCKER_DB_USER:-ecom}
-      DB_PASSWORD: ${DOCKER_DB_PASSWORD:-ecom123}
+      DB_PASSWORD: ${DOCKER_DB_PASSWORD:?Set DOCKER_DB_PASSWORD externally}
       DB_HOST: db
       DB_PORT: 5432
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}

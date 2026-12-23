@@ -1,3 +1,0 @@
-"""
-Pricing & Discounts application.
-"""

@@ -1,3 +1,5 @@
+from django.core.exceptions import ValidationError as DomainValidationError
+from contextlib import contextmanager
 from django.contrib.auth import get_user_model, authenticate
 from django.contrib.auth.tokens import default_token_generator
 from django.contrib.auth.password_validation import validate_password
@@ -8,8 +10,8 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 
-from drf_spectacular.utils import extend_schema, OpenApiResponse
-from rest_framework import generics, status, permissions
+from drf_spectacular.utils import extend_schema, OpenApiResponse, inline_serializer
+from rest_framework import generics, status, permissions, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -42,7 +44,10 @@ from .serializers import (
     StaffUpdateSerializer,
     get_client_ip,
 )
-from .services import EmailVerificationService, PhoneOTPService, GoogleAuthService, TwoStepLoginService
+from .services import (
+    EmailVerificationService, PhoneOTPService, GoogleAuthService, TwoStepLoginService,
+    record_login_failure,
+)
 from .throttles import (
     LoginRateThrottle,
     RegisterRateThrottle,
@@ -55,14 +60,13 @@ from .throttles import (
     LoginOTPVerifyRateThrottle,
 )
 from authorization.models import Role, UserRoleAssignment
-from authorization.permissions import HasDynamicPermission, IsStoreOwner
 from authorization.services import (
     get_user_roles,
     assign_role_to_user,
     remove_role_from_user,
     has_permission,
-    has_role,
-    STORE_OWNER_ROLE_CODE,
+    lock_access,
+    protect_last_owner,
 )
 
 User = get_user_model()
@@ -79,6 +83,8 @@ def build_jwt_response_for_user(user):
     """
     Generates standard SimpleJWT tokens and user profile payload with dynamic roles.
     """
+    if not user.is_active or user.status != User.AccountStatus.ACTIVE or user.is_account_locked:
+        raise ValidationError("Account unavailable.")
     refresh = RefreshToken.for_user(user)
     refresh["email"] = user.email
     refresh["first_name"] = user.first_name
@@ -117,7 +123,12 @@ class IsStoreAdmin(permissions.BasePermission):
 
 
 # 1. Customer Registration
-@extend_schema(tags=["Accounts - Authentication"])
+@extend_schema(tags=["Accounts - Authentication"], responses={
+    201: inline_serializer("RegistrationResult", fields={
+        "message": serializers.CharField(), "email": serializers.EmailField(),
+        "email_verified": serializers.BooleanField(),
+    })
+})
 class RegisterView(generics.CreateAPIView):
     """
     Public customer registration endpoint.
@@ -132,9 +143,9 @@ class RegisterView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        EmailVerificationService.send_verification_email(user, request=request)
+        sent = EmailVerificationService.send_verification_email(user, request=request)
         response_data = {
-            "message": "Registration successful. A 6-digit verification code has been sent to your Gmail inbox.",
+            "message": "Registration successful. A 6-digit verification code has been sent to your Gmail inbox." if sent else "Registered. Request a new verification code.",
             "email": user.email,
             "email_verified": False,
         }
@@ -143,7 +154,16 @@ class RegisterView(generics.CreateAPIView):
 
 
 # JWT Login View
-@extend_schema(tags=["Accounts - Authentication"])
+@extend_schema(tags=["Accounts - Authentication"], responses={
+    200: inline_serializer("CustomerLoginResult", fields={
+        "access": serializers.CharField(), "refresh": serializers.CharField(),
+        "user": inline_serializer("LoginUserSummary", fields={
+            "id": serializers.IntegerField(), "email": serializers.EmailField(),
+            "first_name": serializers.CharField(), "last_name": serializers.CharField(),
+            "status": serializers.CharField(), "roles": serializers.ListField(child=serializers.CharField()),
+        }),
+    })
+})
 class LoginView(TokenObtainPairView):
     """
     Authenticates user with email and password.
@@ -236,13 +256,12 @@ class LoginOTPChallengeView(APIView):
         authenticated_user = authenticate(request=request, email=email, password=password)
         if not authenticated_user:
             if user:
-                user.failed_login_attempts += 1
-                if user.failed_login_attempts >= 5:
-                    user.locked_until = timezone.now() + timezone.timedelta(minutes=15)
-                user.save(update_fields=["failed_login_attempts", "locked_until", "updated_at"])
+                record_login_failure(user)
             raise ValidationError("Invalid email or password.")
 
         client_ip = get_client_ip(request)
+        if authenticated_user.status != User.AccountStatus.ACTIVE or authenticated_user.is_account_locked or not authenticated_user.email_verified:
+            raise ValidationError("Account unavailable.")
         challenge_result = TwoStepLoginService.create_challenge(user=authenticated_user, client_ip=client_ip)
         return Response(challenge_result, status=status.HTTP_200_OK)
 
@@ -310,6 +329,7 @@ class TokenRefreshView(TokenRefreshView):
     Refreshes an expired JWT access token using a valid refresh token.
     """
     permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
 
 
 # JWT Logout View
@@ -642,13 +662,46 @@ class AddressDetailView(generics.RetrieveUpdateDestroyAPIView):
         return Address.objects.filter(user=self.request.user)
 
 
+class StaffAccess(IsStoreAdmin):
+    actions = {"GET": "view", "HEAD": "view", "OPTIONS": "view", "POST": "create",
+               "PATCH": "update", "DELETE": "deactivate"}
+
+    def has_permission(self, request, view):
+        action = self.actions.get(request.method)
+        return bool(action and super().has_permission(request, view)
+                    and has_permission(request.user, f"accounts.staff.{action}", request=request))
+
+
+@contextmanager
+def staff_write(request, action, target=None):
+    try:
+        with transaction.atomic():
+            actor, target, roles = lock_access(request.user, f"accounts.staff.{action}", target)
+            if not (actor.is_staff or actor.is_superuser) or (target and not target.is_staff):
+                raise PermissionDenied("Staff access required.")
+            yield actor, target, {role.code: role for role in roles.values()}
+    except DomainValidationError as exc:
+        raise ValidationError(exc.messages) from exc
+
+
+def sync_staff_roles(actor, user, roles, codes):
+    desired = {code.strip().lower() for code in codes}
+    if len(desired) != len(codes) or any(code not in roles or not roles[code].is_active for code in desired):
+        raise ValidationError({"role_codes": "Invalid, duplicate or inactive roles."})
+    current = set(get_user_roles(user).values_list("code", flat=True))
+    for code in sorted(current - desired):
+        remove_role_from_user(user, roles[code], removed_by=actor)
+    for code in sorted(desired - current):
+        assign_role_to_user(user, roles[code], assigned_by=actor)
+
+
 #Staff Management Views (Integrated with Dynamic RBAC)
 class StaffListCreateView(APIView):
     """
     List all staff members or onboard a new staff user with assigned dynamic roles.
     Restricted to Store Administrators.
     """
-    permission_classes = [IsAuthenticated, IsStoreAdmin]
+    permission_classes = [IsAuthenticated, StaffAccess]
 
     @extend_schema(
         tags=["Accounts - Staff Management"],
@@ -666,7 +719,6 @@ class StaffListCreateView(APIView):
         responses={201: StaffUserSerializer},
         operation_id="v1_accounts_staff_create"
     )
-    @transaction.atomic
     def post(self, request):
         serializer = StaffCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -674,21 +726,18 @@ class StaffListCreateView(APIView):
         data = serializer.validated_data
         role_codes = data.pop("role_codes")
 
-        # Create staff user
-        staff_user = User.objects.create_user(
-            email=data["email"],
-            first_name=data["first_name"],
-            last_name=data.get("last_name", ""),
-            phone=data.get("phone", ""),
-            password=data["password"],
-            is_staff=True,
-            status=User.AccountStatus.ACTIVE,
-        )
-
-        #Assign dynamic roles via authorization service
-        for code in role_codes:
-            role = Role.objects.get(code=code.strip().lower(), is_active=True)
-            assign_role_to_user(user=staff_user, role=role, assigned_by=request.user)
+        with staff_write(request, "create") as (actor, _, roles):
+            # Create staff user
+            staff_user = User.objects.create_user(
+                email=data["email"],
+                first_name=data["first_name"],
+                last_name=data.get("last_name", ""),
+                phone=data.get("phone", ""),
+                password=data["password"],
+                is_staff=True,
+                status=User.AccountStatus.ACTIVE,
+            )
+            sync_staff_roles(actor, staff_user, roles, role_codes)
 
         return Response(
             StaffUserSerializer(staff_user).data,
@@ -701,7 +750,7 @@ class StaffDetailView(APIView):
     Retrieve, update, or soft-deactivate a staff member.
     Enforces Store Owner protection rules.
     """
-    permission_classes = [IsAuthenticated, IsStoreAdmin]
+    permission_classes = [IsAuthenticated, StaffAccess]
 
     def get_object(self, pk):
         try:
@@ -724,37 +773,21 @@ class StaffDetailView(APIView):
         responses={200: StaffUserSerializer},
         operation_id="v1_accounts_staff_member_update"
     )
-    @transaction.atomic
     def patch(self, request, pk):
         staff_user = self.get_object(pk)
 
-        # Protect modifying one's own staff account via staff management
-        if staff_user.id == request.user.id and not request.user.is_superuser:
-            raise PermissionDenied("You cannot modify your own staff roles through this endpoint.")
-
-        serializer = StaffUpdateSerializer(staff_user, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-
-        role_codes = serializer.validated_data.pop("role_codes", None)
-        serializer.save()
-
-        # Update dynamic role assignments if provided
-        if role_codes is not None:
-            # Sync roles: revoke unmentioned, assign new
-            current_roles = get_user_roles(staff_user)
-            current_codes = set(current_roles.values_list("code", flat=True))
-            desired_codes = set(c.strip().lower() for c in role_codes)
-
-            to_remove = current_codes - desired_codes
-            to_add = desired_codes - current_codes
-
-            for code in to_remove:
-                role = Role.objects.get(code=code)
-                remove_role_from_user(user=staff_user, role=role, removed_by=request.user)
-
-            for code in to_add:
-                role = Role.objects.get(code=code, is_active=True)
-                assign_role_to_user(user=staff_user, role=role, assigned_by=request.user)
+        with staff_write(request, "update", staff_user) as (actor, staff_user, roles):
+            flags = {"status", "is_active", "is_superuser", "is_staff", "email_verified", "phone_verified"}
+            if not hasattr(request.data, "keys") or flags.intersection(request.data):
+                raise ValidationError("Account flags cannot be changed here. Use DELETE for deactivation.")
+            serializer = StaffUpdateSerializer(staff_user, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            codes = serializer.validated_data.pop("role_codes", None)
+            if codes is not None:
+                sync_staff_roles(actor, staff_user, roles, codes)
+            if serializer.validated_data.get("phone", staff_user.phone) != staff_user.phone:
+                staff_user.phone_verified = False
+            serializer.save()
 
         return Response(StaffUserSerializer(staff_user).data, status=status.HTTP_200_OK)
 
@@ -763,32 +796,22 @@ class StaffDetailView(APIView):
         responses={200: OpenApiResponse(description="Staff user deactivated.")},
         operation_id="v1_accounts_staff_member_delete"
     )
-    @transaction.atomic
     def delete(self, request, pk):
         staff_user = self.get_object(pk)
 
         if staff_user.id == request.user.id:
             raise PermissionDenied("You cannot deactivate your own staff account.")
 
-        # Protection: Deactivating a Store Owner checks if other owners exist
-        if has_role(staff_user, STORE_OWNER_ROLE_CODE):
-            active_owners = UserRoleAssignment.objects.filter(
-                role__code=STORE_OWNER_ROLE_CODE,
-                is_active=True,
-                user__is_active=True
-            ).exclude(user=staff_user).count()
+        with staff_write(request, "deactivate", staff_user) as (actor, staff_user, _):
+            protect_last_owner(staff_user)
+            # Soft deactivation
+            staff_user.is_active = False
+            staff_user.status = User.AccountStatus.INACTIVE
+            staff_user.save(update_fields=["is_active", "status", "updated_at"])
 
-            if active_owners == 0:
-                raise ValidationError("Cannot deactivate the last active Store Owner of this installation.")
-
-        # Soft deactivation
-        staff_user.is_active = False
-        staff_user.status = User.AccountStatus.INACTIVE
-        staff_user.save(update_fields=["is_active", "status", "updated_at"])
-
-        # Deactivate role assignments
-        UserRoleAssignment.objects.filter(user=staff_user, is_active=True).update(is_active=False)
-        blacklist_user_tokens(staff_user)
+            # Deactivate role assignments
+            UserRoleAssignment.objects.filter(user=staff_user, is_active=True).update(is_active=False)
+            blacklist_user_tokens(staff_user)
 
         return Response(
             {"message": f"Staff user '{staff_user.email}' deactivated successfully."},

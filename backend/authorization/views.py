@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError, PermissionDenied as DjangoPermissionDenied
 from django.shortcuts import get_object_or_404
@@ -19,6 +20,7 @@ from .serializers import (
     MyEffectivePermissionsSerializer,
 )
 from .services import (
+    locked_custom_role, replace_role_permissions,
     get_user_roles,
     get_user_permissions,
     assign_role_to_user,
@@ -81,12 +83,24 @@ class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
             if not has_permission(request.user, "authorization.role.view", request=request):
                 raise PermissionDenied("You do not have permission to view roles.")
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        try:
+            _, role = locked_custom_role(request.user, self.get_object().pk, "authorization.role.update")
+            serializer = self.get_serializer(role, data=request.data, partial=kwargs.get("partial", False))
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            return Response(serializer.data)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.messages) from exc
+
+    @transaction.atomic
     def perform_destroy(self, instance):
         try:
-            instance.delete()
+            _, role = locked_custom_role(self.request.user, instance.pk, "authorization.role.delete")
+            role.delete()
         except DjangoValidationError as exc:
-            raise ValidationError(str(exc.message if hasattr(exc, "message") else exc))
-
+            raise ValidationError(exc.messages) from exc
 
 
 #Permission List View
@@ -134,15 +148,10 @@ class RolePermissionAssignView(APIView):
         serializer.is_valid(raise_exception=True)
 
         codes = serializer.validated_data["permission_codes"]
-        permissions_qs = Permission.objects.filter(code__in=[c.strip().lower() for c in codes], is_active=True)
-
-        # Atomic replacement of role permissions
-        RolePermission.objects.filter(role=role).delete()
-        new_mappings = [
-            RolePermission(role=role, permission=perm)
-            for perm in permissions_qs
-        ]
-        RolePermission.objects.bulk_create(new_mappings)
+        try:
+            role = replace_role_permissions(request.user, role.pk, codes)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.messages) from exc
 
         return Response(RoleDetailSerializer(role).data, status=status.HTTP_200_OK)
 

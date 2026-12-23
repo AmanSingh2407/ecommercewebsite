@@ -1,4 +1,7 @@
-import hashlib
+from datetime import datetime
+from django.utils.crypto import salted_hmac
+from django.db.models import Case, F, Q, When
+from urllib.parse import quote
 import json
 import logging
 import secrets
@@ -33,6 +36,77 @@ OTP_COOLDOWN_SECONDS = 60  # 60 seconds
 MAX_OTP_ATTEMPTS = 3
 
 
+def record_login_failure(user):
+    now = timezone.now()
+    # Count parallel failures in the database. Start a fresh window after lockout.
+    User.objects.filter(Q(locked_until__isnull=True) | Q(locked_until__lte=now), pk=user.pk).update(
+        failed_login_attempts=Case(
+            When(locked_until__lte=now, then=1),
+            default=F("failed_login_attempts") + 1,
+            output_field=User._meta.get_field("failed_login_attempts"),
+        ),
+        locked_until=Case(
+            When(locked_until__isnull=True, failed_login_attempts__gte=4,
+                 then=now + timezone.timedelta(minutes=15)),
+            default=None, output_field=User._meta.get_field("locked_until"),
+        ),
+        updated_at=now,
+    )
+
+
+def require_dev_sms():
+    # A configuration flag alone is not a delivery adapter.
+    if not (settings.DEBUG and settings.DEV_AUTH_ENABLED) or settings.SMS_GATEWAY_CONFIGURED:
+        raise ValidationError("SMS service is unavailable.")
+
+
+def remaining_lifetime(data, lifetime):
+    age = (timezone.now() - datetime.fromisoformat(data["created_at"])).total_seconds()
+    if age < 0 or age >= lifetime:
+        raise ValidationError("Verification code expired.")
+    return lifetime - age
+
+
+def claim_code(key, data, digest, limit, lifetime):
+    # Atomic add reserves one attempt without refreshing the original cache TTL.
+    remaining_lifetime(data, lifetime)
+    prefix = f"{key}:{data['created_at']}"
+    for attempt in range(1, limit + 1):
+        if cache.add(f"{prefix}:try:{attempt}", True, timeout=lifetime):
+            break
+    else:
+        raise ValidationError("Maximum verification attempts exceeded.")
+    if not secrets.compare_digest(data["otp_hash"], digest):
+        if attempt == limit:
+            cache.delete(key)
+            raise ValidationError("Maximum verification attempts exceeded. Please request a new code.")
+        raise ValidationError(f"Invalid OTP code. {limit - attempt} attempt(s) remaining.")
+    consume_version(key, data, lifetime)
+
+
+def consume_version(key, data, lifetime):
+    # A resend and successful verification cannot both consume the same code.
+    marker = f"{key}:{data['created_at']}:{data['otp_hash']}:used"
+    if not cache.add(marker, True, timeout=lifetime) or cache.get(key) != data:
+        raise ValidationError("Expired or already used code.")
+    cache.delete(key)
+
+
+def activate_verified_email(user):
+    pending_customer = (user.status == User.AccountStatus.INACTIVE and not user.is_active
+                        and not user.is_staff and not user.is_superuser)
+    if not pending_customer and not (user.is_active and user.status == User.AccountStatus.ACTIVE):
+        raise ValidationError("Account unavailable.")
+    if not User.objects.filter(
+        pk=user.pk, email=user.email, email_verified=False, is_active=user.is_active,
+        status=user.status, is_staff=user.is_staff, is_superuser=user.is_superuser,
+    ).update(email_verified=True, is_active=True, status=User.AccountStatus.ACTIVE, updated_at=timezone.now()):
+        raise ValidationError("Account unavailable or already verified.")
+    user.email_verified = user.is_active = True
+    user.status = User.AccountStatus.ACTIVE
+    return user
+
+
 class EmailVerificationService:
     """
     Handles secure email verification via 6-digit numeric OTP codes sent to Gmail
@@ -49,7 +123,7 @@ class EmailVerificationService:
 
     @classmethod
     def _hash_otp(cls, otp: str, user_id: int) -> str:
-        return hashlib.sha256(f"email_otp:{otp}:{user_id}".encode("utf-8")).hexdigest()
+        return salted_hmac(cls.__name__, f"{user_id}:{otp}", algorithm="sha256").hexdigest()
 
     @staticmethod
     def generate_token(user) -> str:
@@ -66,7 +140,7 @@ class EmailVerificationService:
             return {"delivered": False, "message": "Email is already verified."}
 
         cooldown_key = cls._cooldown_key(user.id)
-        if cache.get(cooldown_key):
+        if not cache.add(cooldown_key, True, timeout=EMAIL_OTP_COOLDOWN_SECONDS):
             raise ValidationError(
                 f"Please wait {EMAIL_OTP_COOLDOWN_SECONDS} seconds before requesting another verification code."
             )
@@ -77,11 +151,9 @@ class EmailVerificationService:
         otp_data = {
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "email": user.email,
-            "attempts": 0,
             "created_at": timezone.now().isoformat(),
         }
         cache.set(cls._otp_key(user.id), otp_data, timeout=EMAIL_OTP_EXPIRY_SECONDS)
-        cache.set(cooldown_key, True, timeout=EMAIL_OTP_COOLDOWN_SECONDS)
 
         # Dispatch via configured Gmail SMTP backend
         subject = "MindManthan — Your Email Verification Code"
@@ -95,25 +167,23 @@ class EmailVerificationService:
             f"Best regards,\nMindManthan Universal Platform"
         )
         try:
-            send_mail(
+            if not send_mail(
                 subject=subject,
                 message=message,
                 from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@example.com"),
                 recipient_list=[user.email],
                 fail_silently=False,
-            )
-            logger.info("Successfully dispatched email verification OTP to %s", user.email)
+            ):
+                raise ValidationError("Email delivery unavailable.")
         except Exception as exc:
-            logger.warning("Failed to dispatch email verification OTP to %s: %s", user.email, exc)
+            cache.delete(cls._otp_key(user.id))
+            raise ValidationError("Email delivery unavailable.") from exc
 
         result = {
             "delivered": True,
             "message": "A 6-digit verification code has been sent to your Gmail inbox.",
             "cooldown_seconds": EMAIL_OTP_COOLDOWN_SECONDS,
         }
-        if settings.DEBUG:
-            logger.info("[DEV ONLY] Email Verification OTP for %s: %s", user.email, otp_code)
-            result["dev_otp"] = otp_code
         return result
 
     @classmethod
@@ -136,29 +206,11 @@ class EmailVerificationService:
                 raise ValidationError("Verification code has expired or has already been used.")
             raise ValidationError("Verification code has expired or was not requested. Please request a new code.")
 
-        if otp_data.get("attempts", 0) >= MAX_EMAIL_OTP_ATTEMPTS:
-            cache.delete(otp_key)
-            raise ValidationError("Maximum verification attempts exceeded. Please request a new code.")
-
-        expected_hash = otp_data.get("otp_hash")
-        provided_hash = cls._hash_otp(otp_code.strip(), user.id)
-
-        if not secrets.compare_digest(expected_hash, provided_hash):
-            otp_data["attempts"] = otp_data.get("attempts", 0) + 1
-            remaining = MAX_EMAIL_OTP_ATTEMPTS - otp_data["attempts"]
-            if remaining <= 0:
-                cache.delete(otp_key)
-                raise ValidationError("Maximum verification attempts exceeded. Please request a new code.")
-            cache.set(otp_key, otp_data, timeout=EMAIL_OTP_EXPIRY_SECONDS)
-            raise ValidationError(f"Invalid verification code. {remaining} attempt(s) remaining.")
-
-        # OTP Verified: activate user and mark email verified
-        cache.delete(otp_key)
-        user.email_verified = True
-        user.is_active = True
-        user.status = User.AccountStatus.ACTIVE
-        user.save(update_fields=["email_verified", "is_active", "status", "updated_at"])
-        return user
+        if otp_data["email"] != user.email or user.email_verified:
+            raise ValidationError("Verification code is no longer valid.")
+        claim_code(otp_key, otp_data, cls._hash_otp(otp_code.strip(), user.id),
+                   MAX_EMAIL_OTP_ATTEMPTS, EMAIL_OTP_EXPIRY_SECONDS)
+        return activate_verified_email(user)
 
     @classmethod
     def verify_token(cls, token: str) -> User:
@@ -182,11 +234,7 @@ class EmailVerificationService:
         if user.email_verified:
             return user
 
-        user.email_verified = True
-        user.is_active = True
-        user.status = User.AccountStatus.ACTIVE
-        user.save(update_fields=["email_verified", "is_active", "status", "updated_at"])
-        return user
+        return activate_verified_email(user)
 
     @classmethod
     def send_verification_email(cls, user, request=None) -> bool:
@@ -196,8 +244,8 @@ class EmailVerificationService:
         #Dispatch 6-digit numeric OTP directly to Gmail
         try:
             cls.send_verification_otp(user)
-        except Exception as exc:
-            logger.warning("Failed to dispatch verification OTP: %s", exc)
+        except ValidationError:
+            return False
 
         # If frontend URL is configured, also dispatch verification link
         token = cls.generate_token(user)
@@ -221,9 +269,8 @@ class EmailVerificationService:
                     fail_silently=False,
                 )
                 return True
-            except Exception as exc:
-                logger.warning("Failed to dispatch email verification link: %s", exc)
-                return False
+            except Exception:
+                logger.warning("Verification link delivery failed.")
         return True
 
 
@@ -243,7 +290,7 @@ class PhoneOTPService:
 
     @classmethod
     def _hash_otp(cls, otp: str, user_id: int) -> str:
-        return hashlib.sha256(f"{otp}:{user_id}".encode("utf-8")).hexdigest()
+        return salted_hmac(cls.__name__, f"{user_id}:{otp}", algorithm="sha256").hexdigest()
 
     @classmethod
     def send_otp(cls, user, phone: str = None) -> dict:
@@ -251,8 +298,9 @@ class PhoneOTPService:
         if not target_phone:
             raise ValidationError("No phone number associated with this account.")
 
+        require_dev_sms()
         cooldown_key = cls._get_cooldown_cache_key(user.id)
-        if cache.get(cooldown_key):
+        if not cache.add(cooldown_key, True, timeout=OTP_COOLDOWN_SECONDS):
             raise ValidationError(
                 f"Please wait {OTP_COOLDOWN_SECONDS} seconds before requesting another OTP."
             )
@@ -266,36 +314,16 @@ class PhoneOTPService:
         otp_data = {
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "phone": target_phone,
-            "attempts": 0,
             "created_at": timezone.now().isoformat(),
         }
         cache.set(otp_key, otp_data, timeout=OTP_EXPIRY_SECONDS)
-        cache.set(cooldown_key, True, timeout=OTP_COOLDOWN_SECONDS)
 
-        # Check SMS Gateway provider configuration
-        sms_configured = bool(getattr(settings, "SMS_GATEWAY_CONFIGURED", False))
-
-        if sms_configured:
-            # Dispatch via external SMS gateway (e.g. AWS SNS, Twilio, or client SMS gateway)
-            # Never log the raw OTP in production!
-            logger.info("Dispatched phone OTP to %s via configured SMS gateway.", target_phone[-4:])
-            return {
-                "delivered": True,
-                "message": "OTP has been sent to your registered phone number.",
-                "cooldown_seconds": OTP_COOLDOWN_SECONDS,
-            }
-        else:
-            if settings.DEBUG:
-                logger.info("[DEV ONLY] Phone OTP generated for user %s: %s", user.id, otp_code)
-                return {
-                    "delivered": False,
-                    "message": "SMS gateway is not configured. (Debug development mode active).",
-                    "cooldown_seconds": OTP_COOLDOWN_SECONDS,
-                    "dev_otp": otp_code,
-                }
-            else:
-                logger.error("SMS gateway is not configured in production settings.")
-                raise ValidationError("SMS service is currently unavailable on this installation.")
+        return {
+            "delivered": False,
+            "message": "Development code only. No SMS sent.",
+            "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+            "dev_otp": otp_code,
+        }
 
     @classmethod
     def verify_otp(cls, user, otp_code: str) -> bool:
@@ -308,24 +336,9 @@ class PhoneOTPService:
         if not otp_data:
             raise ValidationError("OTP has expired or was not requested. Please request a new OTP.")
 
-        if otp_data.get("attempts", 0) >= MAX_OTP_ATTEMPTS:
-            cache.delete(otp_key)
-            raise ValidationError("Maximum verification attempts exceeded. Please request a new OTP.")
-
-        expected_hash = otp_data.get("otp_hash")
-        provided_hash = cls._hash_otp(otp_code.strip(), user.id)
-
-        if not secrets.compare_digest(expected_hash, provided_hash):
-            otp_data["attempts"] = otp_data.get("attempts", 0) + 1
-            remaining = MAX_OTP_ATTEMPTS - otp_data["attempts"]
-            if remaining <= 0:
-                cache.delete(otp_key)
-                raise ValidationError("Maximum verification attempts exceeded. Please request a new OTP.")
-            cache.set(otp_key, otp_data, timeout=OTP_EXPIRY_SECONDS)
-            raise ValidationError(f"Invalid OTP code. {remaining} attempt(s) remaining.")
-
-        # Verification successful: clear cache and update user
-        cache.delete(otp_key)
+        require_dev_sms()
+        claim_code(otp_key, otp_data, cls._hash_otp(otp_code.strip(), user.id),
+                   MAX_OTP_ATTEMPTS, OTP_EXPIRY_SECONDS)
         user.phone_verified = True
         verified_phone = otp_data.get("phone")
         if verified_phone and verified_phone != user.phone:
@@ -355,7 +368,7 @@ class GoogleAuthService:
         if not id_token or not isinstance(id_token, str):
             raise ValidationError("A valid Google ID token is required.")
 
-        url = f"{GOOGLE_TOKENINFO_URL}{id_token.strip()}"
+        url = GOOGLE_TOKENINFO_URL + quote(id_token.strip(), safe="")
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "MindManthan-Auth/1.0"}
@@ -368,7 +381,7 @@ class GoogleAuthService:
             logger.warning("Google ID token validation failed with HTTP %s", exc.code)
             raise ValidationError("Invalid or expired Google authentication token.")
         except Exception as exc:
-            logger.error("Error communicating with Google OAuth endpoint: %s", exc)
+            logger.error("Google OAuth communication failed.")
             raise ValidationError("Unable to communicate with Google authentication service.")
 
         # Validate Issuer
@@ -376,13 +389,13 @@ class GoogleAuthService:
         if iss not in GOOGLE_ISSUERS:
             raise ValidationError("Invalid Google token issuer.")
 
-        # Validate Audience if configured
+        # Require a configured audience outside the opt-in development playground.
         expected_client_id = getattr(settings, "GOOGLE_CLIENT_ID", "")
         allowed_audiences = {expected_client_id} if expected_client_id else set()
-        if settings.DEBUG:
+        if settings.DEBUG and settings.DEV_AUTH_ENABLED:
             # Allow Google OAuth Playground client ID for local development and testing
             allowed_audiences.add("407408718192.apps.googleusercontent.com")
-        if allowed_audiences and data.get("aud") not in allowed_audiences:
+        if not allowed_audiences or data.get("aud") not in allowed_audiences:
             logger.warning("Google token audience '%s' does not match configured client id.", data.get("aud"))
             raise ValidationError("Google token audience mismatch.")
 
@@ -409,12 +422,14 @@ class GoogleAuthService:
         user = User.objects.filter(email__iexact=email).first()
 
         if user:
+            if user.is_account_locked:
+                raise ValidationError("Account is temporarily locked.")
             # Enforce account lifecycle status
             if user.status == User.AccountStatus.SUSPENDED:
                 raise ValidationError("Your account has been suspended. Please contact customer support.")
             elif user.status == User.AccountStatus.BLOCKED:
                 raise ValidationError("Your account has been blocked due to policy violations.")
-            elif user.status == User.AccountStatus.DELETED or not user.is_active:
+            elif user.status != User.AccountStatus.ACTIVE or not user.is_active:
                 raise ValidationError("Account is inactive or has been deleted.")
 
             update_fields = []
@@ -430,16 +445,16 @@ class GoogleAuthService:
                 user.last_name = google_payload["family_name"]
                 update_fields.append("last_name")
 
-            user.failed_login_attempts = 0
-            user.locked_until = None
-            user.last_login = timezone.now()
-            update_fields.extend(["failed_login_attempts", "locked_until", "last_login", "updated_at"])
-
-            if client_ip:
-                user.last_login_ip = client_ip
-                update_fields.append("last_login_ip")
-
-            user.save(update_fields=update_fields)
+            if not (user.phone and user.phone_verified):
+                user.failed_login_attempts = 0
+                user.locked_until = None
+                user.last_login = timezone.now()
+                update_fields.extend(["failed_login_attempts", "locked_until", "last_login"])
+                if client_ip:
+                    user.last_login_ip = client_ip
+                    update_fields.append("last_login_ip")
+            if update_fields:
+                user.save(update_fields=[*update_fields, "updated_at"])
             return user
         else:
             # Create new user via Google authentication
@@ -505,7 +520,7 @@ class TwoStepLoginService:
 
     @classmethod
     def _hash_otp(cls, otp: str, user_id: int) -> str:
-        return hashlib.sha256(f"{otp}:{user_id}".encode("utf-8")).hexdigest()
+        return salted_hmac(cls.__name__, f"{user_id}:{otp}", algorithm="sha256").hexdigest()
 
     @classmethod
     def create_challenge(cls, user, client_ip: str = None) -> dict:
@@ -516,9 +531,10 @@ class TwoStepLoginService:
                 "Please verify your phone number in account settings."
             )
 
+        require_dev_sms()
         # Enforce 60-second resend cooldown per user
         cooldown_key = cls._cooldown_key(user.id)
-        if cache.get(cooldown_key):
+        if not cache.add(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS):
             raise ValidationError(
                 f"Please wait {TWO_STEP_COOLDOWN_SECONDS} seconds before requesting another OTP."
             )
@@ -531,39 +547,22 @@ class TwoStepLoginService:
             "user_id": user.id,
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "phone": user.phone,
-            "attempts": 0,
             "created_at": timezone.now().isoformat(),
             "client_ip": client_ip,
+            "session": user.get_session_auth_hash(),
         }
 
         cache.set(cls._challenge_key(challenge_id), challenge_data, timeout=TWO_STEP_EXPIRY_SECONDS)
-        cache.set(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS)
 
-        # Dispatch OTP via PhoneOTPService (respects SMS_GATEWAY_CONFIGURED)
-        sms_configured = bool(getattr(settings, "SMS_GATEWAY_CONFIGURED", False))
-        if sms_configured:
-            logger.info("Dispatched 2FA login OTP to phone %s for user %s.", user.phone[-4:], user.id)
-            return {
-                "challenge_id": challenge_id,
-                "message": "OTP challenge generated. Please enter the 6-digit code sent to your phone.",
-                "expires_in": TWO_STEP_EXPIRY_SECONDS,
-                "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
-                "masked_phone": mask_phone_number(user.phone),
-            }
-        else:
-            if settings.DEBUG:
-                logger.info("[DEV ONLY] 2FA Login OTP for user %s: %s", user.id, otp_code)
-                return {
-                    "challenge_id": challenge_id,
-                    "message": "OTP challenge generated in development mode (SMS gateway not configured).",
-                    "expires_in": TWO_STEP_EXPIRY_SECONDS,
-                    "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
-                    "masked_phone": mask_phone_number(user.phone),
-                    "dev_otp": otp_code,
-                }
-            else:
-                logger.error("SMS gateway is not configured for 2FA in production settings.")
-                raise ValidationError("SMS service is currently unavailable for two-step verification.")
+        return {
+            "challenge_id": challenge_id,
+            "delivered": False,
+            "message": "Development code only. No SMS sent.",
+            "expires_in": TWO_STEP_EXPIRY_SECONDS,
+            "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
+            "masked_phone": mask_phone_number(user.phone),
+            "dev_otp": otp_code,
+        }
 
     @classmethod
     def create_email_challenge(cls, user, client_ip: str = None) -> dict:
@@ -572,7 +571,7 @@ class TwoStepLoginService:
         Used for Google Login verification or email-based 2FA.
         """
         cooldown_key = cls._cooldown_key(user.id)
-        if cache.get(cooldown_key):
+        if not cache.add(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS):
             raise ValidationError(
                 f"Please wait {TWO_STEP_COOLDOWN_SECONDS} seconds before requesting another OTP."
             )
@@ -585,13 +584,12 @@ class TwoStepLoginService:
             "user_id": user.id,
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "email": user.email,
-            "attempts": 0,
             "created_at": timezone.now().isoformat(),
             "client_ip": client_ip,
+            "session": user.get_session_auth_hash(),
         }
 
         cache.set(cls._challenge_key(challenge_id), challenge_data, timeout=TWO_STEP_EXPIRY_SECONDS)
-        cache.set(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS)
 
         # Dispatch 6-digit code via Gmail SMTP
         subject = "MindManthan — Login Verification Code"
@@ -604,16 +602,17 @@ class TwoStepLoginService:
             f"Best regards,\nMindManthan Universal Platform"
         )
         try:
-            send_mail(
+            if not send_mail(
                 subject=subject,
                 message=message,
                 from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@example.com"),
                 recipient_list=[user.email],
                 fail_silently=False,
-            )
-            logger.info("Dispatched login OTP to email %s for user %s.", user.email, user.id)
+            ):
+                raise ValidationError("Email delivery unavailable.")
         except Exception as exc:
-            logger.warning("Failed to dispatch email OTP to %s: %s", user.email, exc)
+            cache.delete(cls._challenge_key(challenge_id))
+            raise ValidationError("Email delivery unavailable.") from exc
 
         masked = mask_email(user.email)
         res = {
@@ -624,9 +623,6 @@ class TwoStepLoginService:
             "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
             "masked_email": masked,
         }
-        if settings.DEBUG:
-            logger.info("[DEV ONLY] Email OTP for user %s: %s", user.id, otp_code)
-            res["dev_otp"] = otp_code
         return res
 
     @classmethod
@@ -637,34 +633,24 @@ class TwoStepLoginService:
         key = cls._challenge_key(challenge_id)
         challenge_data = cache.get(key)
 
-        if not challenge_data:
+        if not challenge_data or "session" not in challenge_data:
             raise ValidationError("OTP challenge has expired or is invalid. Please log in again.")
 
-        if challenge_data.get("attempts", 0) >= MAX_TWO_STEP_ATTEMPTS:
-            cache.delete(key)
-            raise ValidationError("Maximum verification attempts exceeded. Please initiate a new login challenge.")
-
         user_id = challenge_data["user_id"]
-        expected_hash = challenge_data["otp_hash"]
-        provided_hash = cls._hash_otp(otp_code.strip(), user_id)
-
-        if not secrets.compare_digest(expected_hash, provided_hash):
-            challenge_data["attempts"] = challenge_data.get("attempts", 0) + 1
-            remaining = MAX_TWO_STEP_ATTEMPTS - challenge_data["attempts"]
-            if remaining <= 0:
-                cache.delete(key)
-                raise ValidationError("Maximum verification attempts exceeded. Please initiate a new login challenge.")
-            cache.set(key, challenge_data, timeout=TWO_STEP_EXPIRY_SECONDS)
-            raise ValidationError(f"Invalid OTP code. {remaining} attempt(s) remaining.")
-
-        # OTP verified: purge challenge immediately to prevent replay
-        cache.delete(key)
+        if "phone" in challenge_data:
+            require_dev_sms()
+        claim_code(key, challenge_data, cls._hash_otp(otp_code.strip(), user_id),
+                   MAX_TWO_STEP_ATTEMPTS, TWO_STEP_EXPIRY_SECONDS)
 
         try:
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
             raise ValidationError("User account not found.")
 
+        if (user.is_account_locked or challenge_data.get("session") != user.get_session_auth_hash()
+                or ("phone" in challenge_data and (not user.phone_verified or user.phone != challenge_data["phone"]))
+                or ("email" in challenge_data and user.email != challenge_data["email"])):
+            raise ValidationError("Login challenge is no longer valid.")
         # Re-check user lifecycle status
         if user.status != User.AccountStatus.ACTIVE or not user.is_active:
             raise ValidationError("Account is inactive or has been suspended.")
@@ -687,76 +673,42 @@ class TwoStepLoginService:
         key = cls._challenge_key(challenge_id)
         challenge_data = cache.get(key)
 
-        if not challenge_data:
+        if not challenge_data or "session" not in challenge_data:
             raise ValidationError("OTP challenge has expired or is invalid. Please log in again.")
 
         user_id = challenge_data["user_id"]
-        cooldown_key = cls._cooldown_key(user_id)
-        if cache.get(cooldown_key):
-            raise ValidationError(
-                f"Please wait {TWO_STEP_COOLDOWN_SECONDS} seconds before requesting another OTP."
-            )
+        if "phone" in challenge_data:
+            require_dev_sms()
+        user = User.objects.filter(pk=user_id, is_active=True, status=User.AccountStatus.ACTIVE).first()
+        if (not user or user.is_account_locked or challenge_data.get("session") != user.get_session_auth_hash()
+                or ("phone" in challenge_data and (not user.phone_verified or user.phone != challenge_data["phone"]))
+                or ("email" in challenge_data and user.email != challenge_data["email"])):
+            raise ValidationError("Login challenge is no longer valid.")
+        if not cache.add(cls._cooldown_key(user_id), True, timeout=TWO_STEP_COOLDOWN_SECONDS):
+            raise ValidationError("Please wait before requesting another OTP.")
 
-        otp_number = secrets.randbelow(900000) + 100000
-        otp_code = str(otp_number)
-
+        ttl = remaining_lifetime(challenge_data, TWO_STEP_EXPIRY_SECONDS)
+        consume_version(key, challenge_data, TWO_STEP_EXPIRY_SECONDS)
+        otp_code = str(secrets.randbelow(900000) + 100000)
         challenge_data["otp_hash"] = cls._hash_otp(otp_code, user_id)
-        challenge_data["attempts"] = 0
-        cache.set(key, challenge_data, timeout=TWO_STEP_EXPIRY_SECONDS)
-        cache.set(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS)
-
+        cache.set(key, challenge_data, timeout=ttl)
+        result = {
+            "challenge_id": challenge_id,
+            "expires_in": int(ttl),
+            "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
+        }
         if "email" in challenge_data:
-            target_email = challenge_data["email"]
-            user = User.objects.filter(pk=user_id).first()
-            subject = "MindManthan — Login Verification Code"
-            message = (
-                f"Hello {user.first_name if user else 'User'},\n\n"
-                f"Your new one-time login verification code is: {otp_code}\n\n"
-                f"This code will expire in 5 minutes.\n\n"
-                f"Best regards,\nMindManthan Universal Platform"
-            )
             try:
-                send_mail(
-                    subject=subject,
-                    message=message,
-                    from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@example.com"),
-                    recipient_list=[target_email],
-                    fail_silently=False,
-                )
+                if not send_mail(
+                    "Login verification code", f"Your new login code is {otp_code}.",
+                    settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
+                ):
+                    raise ValidationError("Email delivery unavailable.")
             except Exception as exc:
-                logger.warning("Failed to resend email OTP to %s: %s", target_email, exc)
-
-            masked = mask_email(target_email)
-            res = {
-                "challenge_id": challenge_id,
-                "message": f"A new OTP code has been sent to your Gmail inbox ({masked}).",
-                "expires_in": TWO_STEP_EXPIRY_SECONDS,
-                "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
-                "masked_email": masked,
-            }
-            if settings.DEBUG:
-                res["dev_otp"] = otp_code
-            return res
-
-        sms_configured = bool(getattr(settings, "SMS_GATEWAY_CONFIGURED", False))
-        if sms_configured:
-            return {
-                "challenge_id": challenge_id,
-                "message": "A new OTP code has been sent to your phone.",
-                "expires_in": TWO_STEP_EXPIRY_SECONDS,
-                "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
-                "masked_phone": mask_phone_number(challenge_data.get("phone", "")),
-            }
+                cache.delete(key)
+                raise ValidationError("Email delivery unavailable.") from exc
+            result.update(masked_email=mask_email(user.email), message="New verification code sent.")
         else:
-            if settings.DEBUG:
-                logger.info("[DEV ONLY] Resent 2FA Login OTP for user %s: %s", user_id, otp_code)
-                return {
-                    "challenge_id": challenge_id,
-                    "message": "A new OTP code has been generated in development mode.",
-                    "expires_in": TWO_STEP_EXPIRY_SECONDS,
-                    "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
-                    "masked_phone": mask_phone_number(challenge_data.get("phone", "")),
-                    "dev_otp": otp_code,
-                }
-            else:
-                raise ValidationError("SMS service is currently unavailable.")
+            result.update(masked_phone=mask_phone_number(user.phone), delivered=False,
+                          message="Development code only. No SMS sent.", dev_otp=otp_code)
+        return result

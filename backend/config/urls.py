@@ -37,8 +37,6 @@ def test_auth_view(request):
     return HttpResponse("test_auth.html not found", status=404)
 
 urlpatterns = [
-    # Test Auth Interactive Page
-    path("test-auth/", test_auth_view, name="test-auth"),
 
     # Django Admin
     path("admin/", admin.site.urls),
@@ -75,6 +73,7 @@ urlpatterns = [
     path("api/v1/warehouses/", include("warehouses.urls")),
     path("api/v1/vendors/", include("vendors.urls")),
     path("api/v1/cart/", include("cart.urls")),
+    path("api/v1/wishlist/", include("cart.wishlist_urls")),
     path("api/v1/checkout/", include("checkout.urls")),
     path("api/v1/orders/", include("orders.urls")),
     path("api/v1/payments/", include("payments.urls")),
@@ -86,6 +85,9 @@ urlpatterns = [
     path("api/v1/reports/", include("reports.urls")),
     path("api/v1/integrations/", include("integrations.urls")),
 ]
+
+if settings.DEBUG and settings.DEV_AUTH_ENABLED:
+    urlpatterns.append(path("test-auth/", test_auth_view, name="test-auth"))
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -77,3 +77,16 @@ class IsStoreOwner(permissions.BasePermission):
             return False
 
         return request.user.is_superuser or has_role(request.user, STORE_OWNER_ROLE_CODE)
+
+
+class SuperuserAdminWrites:
+    """Keep Django admin from bypassing the API delegation boundary."""
+
+    def has_add_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
