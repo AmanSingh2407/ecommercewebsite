@@ -1,7 +1,7 @@
 """Shared HTTP handling and JWT customer order endpoints. All state changes go through orders.services."""
 from django.db import DatabaseError
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import OpenApiExample, OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiExample, OpenApiResponse, PolymorphicProxySerializer, extend_schema
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
@@ -10,11 +10,13 @@ from rest_framework.throttling import ScopedRateThrottle
 from accounts.authentication import AccountJWTAuthentication
 
 from cart.permissions import IsActiveCustomer
+from checkout import quotations
+from payments.gateways.exceptions import GatewayError
 from . import services
 from .models import Order
 from .serializers import (
     CancelOrderSerializer, OrderDetailSerializer, OrderErrorSerializer, OrderHistorySerializer,
-    OrderListSerializer, OrderQuerySerializer, PlaceOrderSerializer,
+    OrderListSerializer, OrderQuerySerializer, PlaceOrderSerializer, ReconfirmationSerializer,
 )
 
 
@@ -66,6 +68,20 @@ class OrdersBase(generics.GenericAPIView):
         return response
 
     def handle_exception(self, exc):
+        if isinstance(exc, GatewayError):
+            code = 400 if exc.code in ("online_disabled", "unsupported_currency", "invalid_intent") else 503
+            return Response({"error_code": "payment_unavailable", "detail": "Payment method unavailable."}, status=code)
+        if isinstance(exc, quotations.SigningUnavailable):
+            return Response({"error_code": "quotation_unavailable",
+                             "detail": "Checkout quotation temporarily unavailable."}, status=503)
+        if isinstance(exc, quotations.InvalidQuotation):
+            return Response({"error_code": "invalid_quotation", "detail": "Invalid checkout quotation."}, status=400)
+        if isinstance(exc, quotations.ReconfirmationRequired):
+            return Response({
+                "code": "checkout_reconfirmation_required",
+                "detail": "Checkout details have changed or the quotation has expired. Please review your checkout again.",
+                "requires_reconfirmation": True,
+            }, status=409)
         if isinstance(exc, services.IdempotencyConflict):
             return Response({"error_code": "idempotency_conflict",
                              "detail": "This key was used with different order inputs."}, status=409)
@@ -104,13 +120,13 @@ _ERRORS = {
     400: OpenApiResponse(OrderErrorSerializer, description="Invalid input or unavailable cart, address or rate.",
                          examples=[OpenApiExample("Invalid input", value={
                              "error_code": "validation_error", "detail": "Invalid request.",
-                             "errors": {"payment_method": ["Only COD is supported."]},
+                             "errors": {"payment_method": ["Payment method unavailable."]},
                          })]),
     401: OpenApiResponse(OrderErrorSerializer, description="Missing or invalid access JWT."),
     403: OpenApiResponse(OrderErrorSerializer, description="Inactive or locked account."),
     404: OpenApiResponse(OrderErrorSerializer, description="Order or page unavailable."),
     429: OpenApiResponse(OrderErrorSerializer, description="Request rate exceeded."),
-    503: OpenApiResponse(OrderErrorSerializer, description="Database temporarily unavailable."),
+    503: OpenApiResponse(OrderErrorSerializer, description="Database or required signing configuration unavailable."),
 }
 _SAMPLE = {
     "id": "01adff68-525f-4c1c-bf43-fc945edc14b6", "order_number": "ORD-0123456789ABCDEF0123456789ABCDEF",
@@ -134,16 +150,28 @@ class CustomerOrdersView(CustomerOrdersBase):
         return self.order_page(request, OrderQuerySerializer, OrderListSerializer)
 
     @extend_schema(tags=_TAGS, operation_id="customer_orders_place", request=PlaceOrderSerializer,
-                   description="Submit the active customer cart as pending COD. Send idempotency_key in "
+                   description="Submit the active cart as COD or enabled ONLINE. Send idempotency_key in "
                                "the JSON body. Identical retries return the existing order even after clearing "
-                               "the cart. Use a fresh key for a new purchase. Online payment is unavailable.",
+                               "the cart. Use a fresh key for a new purchase. New ONLINE orders require a signed preview. "
+                               "Send quotation_token after customer confirmation. Legacy COD without it has no "
+                               "reconfirmation protection. On checkout_reconfirmation_required, preview again, "
+                               "display the updated amount and obtain explicit confirmation. Never silently retry.",
                    responses={201: OpenApiResponse(OrderDetailSerializer, description="Created pending order."),
                               200: OpenApiResponse(OrderDetailSerializer, description="Idempotent replay."),
-                              409: OpenApiResponse(OrderErrorSerializer, description="Key reused with changed inputs."),
+                              409: OpenApiResponse(PolymorphicProxySerializer(
+                                  component_name="CustomerOrderConflict",
+                                  serializers=[OrderErrorSerializer, ReconfirmationSerializer],
+                                  resource_type_field_name=None, many=False,
+                              ), description="Idempotency conflict or checkout reconfirmation required."),
                               **_ERRORS},
                    examples=[OpenApiExample("COD request", request_only=True, value={
+                       "quotation_token": "<opaque token from preview>",
                        "shipping_address_id": 12, "shipping_method_id": "c12b26d1-d24b-428f-886e-e2fc1842cb78",
                        "payment_method": "COD", "idempotency_key": "checkout-127", "customer_note": "Ring bell",
+                   }), OpenApiExample("ONLINE request", request_only=True, value={
+                       "quotation_token": "<opaque token from preview>",
+                       "shipping_address_id": 12, "shipping_method_id": "c12b26d1-d24b-428f-886e-e2fc1842cb78",
+                       "payment_method": "ONLINE", "idempotency_key": "checkout-128", "customer_note": "Ring bell",
                    }), OpenApiExample("Pending order excerpt", value=_DETAIL, response_only=True,
                                       status_codes=["200", "201"])])
     def post(self, request):

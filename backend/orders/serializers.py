@@ -12,12 +12,20 @@ class TextField(serializers.CharField):
         return super().to_internal_value(data)
 
 
+class ReconfirmationSerializer(serializers.Serializer):
+    code = serializers.ChoiceField(choices=["checkout_reconfirmation_required"])
+    detail = serializers.CharField()
+    requires_reconfirmation = serializers.BooleanField()
+
+
 class PlaceOrderSerializer(StrictInputSerializer):
+    quotation_token = TextField(required=False, max_length=256, trim_whitespace=False,
+                                help_text="Required for new ONLINE orders. COD without a token has no reconfirmation.")
     shipping_address_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     billing_address_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1,
                                                   required=False, allow_null=True)
     shipping_method_id = serializers.UUIDField()
-    payment_method = serializers.ChoiceField(choices=[Order.PaymentMethod.COD.value])
+    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
     customer_note = TextField(required=False, allow_blank=True, max_length=2000)
     idempotency_key = TextField(max_length=128, help_text="Reuse only for retries of this submission.")
 

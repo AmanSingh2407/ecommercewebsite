@@ -14,7 +14,8 @@ from accounts.authentication import AccountJWTAuthentication
 from cart import services as cart
 from cart.permissions import IsActiveCustomer
 from shipping import services as shipping
-from . import services
+from payments.gateways.exceptions import GatewayError
+from . import quotations, services
 from .serializers import (
     CheckoutErrorSerializer, CheckoutInitSerializer, CheckoutPreviewInputSerializer,
     CheckoutPreviewSerializer,
@@ -48,6 +49,11 @@ class CheckoutView(APIView):
         return [*super().get_throttles(), ScopedRateThrottle()]
 
     def handle_exception(self, exc):
+        if isinstance(exc, GatewayError):
+            status = 400 if exc.code in ("online_disabled", "unsupported_currency", "invalid_intent") else 503
+            return failure(status, "payment_unavailable", "Payment method unavailable.")
+        if isinstance(exc, quotations.SigningUnavailable):
+            return failure(503, "quotation_unavailable", "Checkout quotation temporarily unavailable.")
         if isinstance(exc, cart.InvalidCartUserError):
             return failure(403, "account_unavailable", "An active customer account is required.")
         if isinstance(exc, cart.CartError):
@@ -100,15 +106,19 @@ class CheckoutPreviewView(CheckoutView):
     @extend_schema(
         tags=["Customer checkout"], request=CheckoutPreviewInputSerializer,
         responses={200: CheckoutPreviewSerializer, 415: CheckoutErrorSerializer, **ERRORS},
-        description="Choose a method via POST /api/v1/shipping/available-methods/ with is_cod=true. "
-                    "This estimate reserves nothing. POST /api/v1/orders/ revalidates live totals and stock.",
+        description="Choose a method via POST /api/v1/shipping/available-methods/ with is_cod matching the payment method. "
+                    "Preview reserves nothing. Submit quotation_token with the confirmed order (required for ONLINE) before "
+                    "quotation_expires_at. A changed or expired quote requires a new preview and confirmation.",
         examples=[OpenApiExample("COD preview", request_only=True, value={
             "shipping_address_id": 12, "shipping_method_id": "470ae65c-ef29-424c-a7b4-5dd62b931852",
             "payment_method": "COD",
+        }), OpenApiExample("ONLINE preview", request_only=True, value={
+            "shipping_address_id": 12, "shipping_method_id": "470ae65c-ef29-424c-a7b4-5dd62b931852",
+            "payment_method": "ONLINE",
         })],
     )
     def post(self, request):
         serializer = CheckoutPreviewInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         result = services.preview_checkout(user=request.user, **serializer.validated_data)
-        return Response(CheckoutPreviewSerializer(result).data)
+        return Response(CheckoutPreviewSerializer(result).data, headers={"Cache-Control": "private, no-store"})

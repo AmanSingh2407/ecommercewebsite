@@ -50,6 +50,12 @@ class Fixtures(CartWishlistTestMixin):
     def place(self, **changes):
         return orders.place_order(**{**self.params, **changes})[0]
 
+    def historical_order(self, **changes):
+        """Simulate pre-foundation orders without enabling online placement in production."""
+        with (patch.object(orders.payments, "require_online_quotation"),
+              patch.object(orders.payments, "_initialize_payment", return_value=None)):
+            return self.place(**changes)
+
 
 class OrderTests(Fixtures, TestCase):
     def test_placement_snapshots_replay(self):
@@ -99,7 +105,7 @@ class OrderTests(Fixtures, TestCase):
         self.assertEqual(StockMovement.objects.filter(reference_type="order_cancel").count(), 1)
 
     def test_online_and_expiration(self):
-        order = self.place(payment_method="ONLINE")
+        order = self.historical_order(payment_method="ONLINE")
         self.assertEqual(order.payment_status, "PENDING")
         with self.assertRaises(orders.InvalidTransition):
             orders.confirm_order(order=order, actor=self.actor)
@@ -186,7 +192,7 @@ class OrderTests(Fixtures, TestCase):
         self.method.save()
         with self.assertRaises(orders.OrderError):
             self.place()
-        order = self.place(payment_method="ONLINE")
+        order = self.historical_order(payment_method="ONLINE")
         with self.assertRaises(orders.InvalidTransition):
             orders.expire_order(order=order)
         self.assertEqual(order.cod_fee, 0)
@@ -210,7 +216,7 @@ class OrderTests(Fixtures, TestCase):
         self.assertFalse(Order.objects.exists())
 
     def test_expired_inventory_worker_before_order(self):
-        order = self.place(payment_method="ONLINE")
+        order = self.historical_order(payment_method="ONLINE")
         with patch.object(timezone, "now", return_value=order.payment_expires_at + timedelta(seconds=1)):
             orders.stock.expire_due_reservations()
             self.assertEqual(orders.expire_due_orders(), 1)

@@ -12,7 +12,7 @@ class CheckoutPreviewInputSerializer(StrictInputSerializer):
         help_text="Defaults to the customer shipping address.",
     )
     shipping_method_id = serializers.UUIDField()
-    payment_method = serializers.ChoiceField(choices=[Order.PaymentMethod.COD.value])
+    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
 
 
 class CheckoutLineSerializer(serializers.Serializer):
@@ -64,6 +64,8 @@ class CheckoutInitSerializer(serializers.Serializer):
 
 
 class CheckoutPreviewSerializer(serializers.Serializer):
+    quotation_token = serializers.CharField(help_text="Opaque signed quotation for the confirmed purchase.")
+    quotation_expires_at = serializers.DateTimeField()
     items = CheckoutLineSerializer(many=True)
     financials = OrderFinancialSerializer(help_text=(
         "Net subtotal, shipping and COD fees. Tax_total covers merchandise only. "
@@ -73,7 +75,7 @@ class CheckoutPreviewSerializer(serializers.Serializer):
     shipping_method_name = serializers.CharField()
     estimated_min_days = serializers.IntegerField()
     estimated_max_days = serializers.IntegerField()
-    payment_method = serializers.ChoiceField(choices=[Order.PaymentMethod.COD.value])
+    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
     checkout_eligible = serializers.BooleanField()
 
 

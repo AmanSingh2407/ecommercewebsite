@@ -20,13 +20,15 @@ class FinancialEvidenceTests(Fixtures, TestCase):
         self.now = timezone.now()
 
     def payment(self, method="ONLINE"):
-        order = self.place(payment_method=method)
-        fields = {}
-        if method == "ONLINE":
-            fields = dict(gateway="razorpay", gateway_mode="TEST", gateway_order_state="CREATED",
+        if method == "COD":
+            return self.place().payment
+        order = self.historical_order(payment_method=method)
+        payment = Payment(order=order, method=method, amount=order.grand_total,
+                          amount_minor=int(order.grand_total * 100), currency=order.currency,
+                          gateway="razorpay", gateway_mode="TEST", gateway_order_state="CREATED",
                           gateway_receipt="demo-001", gateway_order_id="order_demo", expires_at=order.payment_expires_at)
-        return Payment.objects.create(order=order, method=method, amount=order.grand_total,
-                                      amount_minor=int(order.grand_total * 100), currency=order.currency, **fields)
+        payment._save_financial_state()
+        return payment
 
     def attempt(self, payment, number=1, **changes):
         fields = dict(payment=payment, attempt_number=number, gateway="razorpay", gateway_mode="TEST",
@@ -35,7 +37,9 @@ class FinancialEvidenceTests(Fixtures, TestCase):
                       status="CAPTURED", observed_amount_minor=payment.amount_minor, observed_currency=payment.currency,
                       gateway_verified_at=self.now, verification_source="WEBHOOK", captured_at=self.now,
                       is_settlement=True)
-        return PaymentAttempt.objects.create(**{**fields, **changes})
+        row = PaymentAttempt(**{**fields, **changes})
+        row._save_financial_state()
+        return row
 
     def refund(self, attempt, **changes):
         fields = dict(payment=attempt.payment, attempt=attempt, refund_number="refund-1", channel="ORIGINAL_GATEWAY",
@@ -50,18 +54,22 @@ class FinancialEvidenceTests(Fixtures, TestCase):
                       collected_amount=payment.amount, currency=payment.currency, collection_method="CASH",
                       collector_type="STAFF", recorded_by=self.actor, collected_at=self.now,
                       idempotency_key="cod-1", request_fingerprint="c"*64)
-        return CODCollection.objects.create(**{**fields, **changes})
+        row = CODCollection(**{**fields, **changes})
+        row._save_financial_state()
+        return row
 
     def event(self, **changes):
         fields = dict(gateway="razorpay", gateway_mode="TEST", gateway_event_id="evt_demo",
                       event_type="payment.captured", payload_digest="d"*64, signature_verified_at=self.now)
-        return PaymentWebhookEvent.objects.create(**{**fields, **changes})
+        row = PaymentWebhookEvent(**{**fields, **changes})
+        row._save_financial_state()
+        return row
 
     def test_one_payment_per_order(self):
         payment = self.payment("COD")
         with self.assertRaises(ValidationError):
-            Payment.objects.create(order=payment.order, method="COD", amount=payment.amount,
-                                   amount_minor=payment.amount_minor, currency=payment.currency)
+            Payment(order=payment.order, method="COD", amount=payment.amount,
+                    amount_minor=payment.amount_minor, currency=payment.currency)._save_financial_state()
 
     def test_order_amount_currency_and_deadline(self):
         payment = self.payment()
@@ -130,7 +138,7 @@ class FinancialEvidenceTests(Fixtures, TestCase):
                 self.event(gateway_event_id="evt_other", event_data=data)
         event.event_data = {}
         with self.assertRaises(ValidationError):
-            event.save()
+            event._save_financial_state()
 
     def test_invalid_event_processing_and_mode(self):
         payment = self.payment()
@@ -150,7 +158,7 @@ class FinancialEvidenceTests(Fixtures, TestCase):
                                      discrepancy_reason="Short collection")
         collection.collected_amount = payment.amount
         with self.assertRaises(ValidationError):
-            collection.save()
+            collection._save_financial_state()
         payment.order.refresh_from_db()
         self.assertEqual(payment.order.payment_status, "UNPAID")
 
@@ -167,7 +175,7 @@ class FinancialEvidenceTests(Fixtures, TestCase):
         refund = self.refund(attempt)
         attempt.gateway_payment_id = "pay_other"
         with self.assertRaises(ValidationError):
-            attempt.save()
+            attempt._save_financial_state()
         refund.amount, refund.amount_minor = Decimal("9"), 900
         with self.assertRaises(ValidationError):
             refund.save()

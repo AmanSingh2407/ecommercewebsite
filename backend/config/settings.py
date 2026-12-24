@@ -217,6 +217,10 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "checkout_read": env("CHECKOUT_READ_RATE", default="60/minute"),
         "checkout_preview": env("CHECKOUT_PREVIEW_RATE", default="20/minute"),
+        "payments_read": env("PAYMENTS_READ_RATE", default="90/minute"),
+        "payments_start": env("PAYMENTS_START_RATE", default="5/minute"),
+        "payments_verify": env("PAYMENTS_VERIFY_RATE", default="15/minute"),
+        "payments_admin": env("PAYMENTS_ADMIN_RATE", default="30/minute"),
         "orders_read": env("ORDERS_READ_RATE", default="120/minute"),
         "orders_write": env("ORDERS_WRITE_RATE", default="10/minute"),
         "cart_write": env("CART_WRITE_RATE", default="60/minute"),
@@ -299,17 +303,65 @@ SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin-allow-popups"
 # DRF SPECTACULAR / OPENAPI
 SPECTACULAR_SETTINGS = {
     "TITLE": "MindManthan Universal E-Commerce API",
-    "DESCRIPTION": "API documentation for the MindManthan Universal E-Commerce Backend.",
+    "DESCRIPTION": (
+        "Development integration checkpoint. Use COD checkout. Online payments and refund "
+        "execution are disabled pending financial hardening and testing. Provider webhooks "
+        "are for signed events only. Returns, exchanges and manual COD refunds are pending."
+    ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
         "OrderStatusEnum": "orders.models.OrderStatus",
         "OrderPaymentMethodEnum": "orders.models.PaymentMethod",
-        "CustomerPlacementMethodEnum": ["COD"],
+        "RefundStatusEnum": "payments.models.RefundStatus",
+        "PaymentLedgerStatusEnum": "payments.models.PaymentStatus",
+        "PaymentAttemptStatusEnum": "payments.models.AttemptStatus",
+        "PaymentCollectionStatusEnum": "payments.models.CollectionStatus",
+        "PaymentEventStatusEnum": "payments.models.EventStatus",
+        "OrderFinancialStatusEnum": "orders.models.PaymentStatus",
         "UserAccountStatusEnum": "accounts.models.USER_ACCOUNT_STATUS_CHOICES",
         "TenantStatusEnum": "tenants.models.TENANT_STATUS_CHOICES",
     },
 }
+
+try:
+    CHECKOUT_QUOTE_TTL_SECONDS = env.int("CHECKOUT_QUOTE_TTL_SECONDS", default=300)
+except (ValueError, TypeError):
+    # Let quotation operations fail closed without taking unrelated APIs offline.
+    CHECKOUT_QUOTE_TTL_SECONDS = 0
+CHECKOUT_QUOTE_SIGNING_KEY = env("CHECKOUT_QUOTE_SIGNING_KEY", default="")
+
+# Invalid gateway settings must not prevent COD startup.
+PAYMENTS_ONLINE_ENABLED = env("PAYMENTS_ONLINE_ENABLED", default="False").strip().lower() == "true"
+PAYMENTS_REFUNDS_ENABLED = env("PAYMENTS_REFUNDS_ENABLED", default="False").strip().lower() == "true"
+PAYMENTS_VERIFICATION_ENABLED = env("PAYMENTS_VERIFICATION_ENABLED", default="True").strip().lower() == "true"
+
+
+def _payment_limit(name, default, maximum):
+    try:
+        value = env.int(name, default=default)
+    except (ValueError, TypeError):
+        return default
+    return value if 0 < value <= maximum else default
+
+
+PAYMENTS_WEBHOOK_MAX_BYTES = _payment_limit("PAYMENTS_WEBHOOK_MAX_BYTES", 262144, 1048576)
+PAYMENTS_WEBHOOK_MAX_TRIES = _payment_limit("PAYMENTS_WEBHOOK_MAX_TRIES", 8, 20)
+PAYMENTS_WEBHOOK_BACKOFF_SECONDS = _payment_limit("PAYMENTS_WEBHOOK_BACKOFF_SECONDS", 30, 3600)
+PAYMENTS_WEBHOOK_LEASE_SECONDS = _payment_limit("PAYMENTS_WEBHOOK_LEASE_SECONDS", 300, 3600)
+PAYMENTS_RECONCILIATION_BATCH_SIZE = _payment_limit("PAYMENTS_RECONCILIATION_BATCH_SIZE", 50, 500)
+PAYMENTS_DEFAULT_GATEWAY = env("PAYMENTS_DEFAULT_GATEWAY", default="razorpay").strip().lower()
+RAZORPAY_MODE = env("RAZORPAY_MODE", default="test").strip().lower()
+RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
+RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
+RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
+RAZORPAY_PREVIOUS_WEBHOOK_SECRET = env("RAZORPAY_PREVIOUS_WEBHOOK_SECRET", default="")
+RAZORPAY_ACCOUNT_ID = env("RAZORPAY_ACCOUNT_ID", default="")
+try:
+    RAZORPAY_CONNECT_TIMEOUT_SECONDS = env.int("RAZORPAY_CONNECT_TIMEOUT_SECONDS", default=5)
+    RAZORPAY_READ_TIMEOUT_SECONDS = env.int("RAZORPAY_READ_TIMEOUT_SECONDS", default=15)
+except (ValueError, TypeError):
+    RAZORPAY_CONNECT_TIMEOUT_SECONDS = RAZORPAY_READ_TIMEOUT_SECONDS = 0
 
 CART_GUEST_TTL_DAYS = env.int("CART_GUEST_TTL_DAYS", default=30)
 CART_MAX_UNIQUE_ITEMS = env.int("CART_MAX_UNIQUE_ITEMS", default=50)

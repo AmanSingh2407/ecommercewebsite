@@ -2,7 +2,7 @@
   "info": {
     "name": "MindManthan - Backend API v1",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Select a private copy of the example environment. Populate variables before sending. COD only. Use a fresh idempotency_key per purchase and reuse for retries. Send individual requests against a development database. Do not run all folders."
+    "description": "Development checkpoint. Online payments and refund execution are disabled pending financial hardening and testing. Use COD, local synthetic data and separate customer and admin sessions. Select a private copy of the example environment. Populate variables before sending. New online orders and Checkout initiation require separate activation. Never send live payment data. Use a fresh idempotency_key per purchase and reuse for retries. Send individual requests against a development database. Do not run all folders."
   },
   "auth": {
     "type": "bearer",
@@ -4331,10 +4331,40 @@
               ]
             },
             "header": [],
-            "description": "Choose a method via POST /api/v1/shipping/available-methods/ with is_cod=true. This estimate reserves nothing. POST /api/v1/orders/ revalidates live totals and stock.\nOpenAPI: v1_checkout_preview_create\nResponses: 200, 415, 400, 401, 403, 404, 409, 429, 503\nWritable fields: shipping_address_id, billing_address_id, shipping_method_id, payment_method",
+            "description": "Choose a method via POST /api/v1/shipping/available-methods/ with is_cod matching the payment method. Preview reserves nothing. Submit quotation_token with the confirmed order (required for ONLINE) before quotation_expires_at. A changed or expired quote requires a new preview and confirmation.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"payment_method\": \"COD\",\n  \"shipping_address_id\": \"{{address_id}}\",\n  \"shipping_method_id\": \"{{shipping_method_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/v1/checkout/preview/ (ONLINE)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/checkout/preview/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "checkout",
+                "preview",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Choose a method via POST /api/v1/shipping/available-methods/ with is_cod matching the payment method. Preview reserves nothing. Submit quotation_token with the confirmed order (required for ONLINE) before quotation_expires_at. A changed or expired quote requires a new preview and confirmation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_method\": \"ONLINE\",\n  \"shipping_address_id\": \"{{address_id}}\",\n  \"shipping_method_id\": \"{{shipping_method_id}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5007,10 +5037,10 @@
               ]
             },
             "header": [],
-            "description": "Submit the active customer cart as pending COD. Send idempotency_key in the JSON body. Identical retries return the existing order even after clearing the cart. Use a fresh key for a new purchase. Online payment is unavailable.\nOpenAPI: customer_orders_place\nResponses: 201, 200, 409, 400, 401, 403, 404, 429, 503\nWritable fields: shipping_address_id, billing_address_id, shipping_method_id, payment_method, customer_note, idempotency_key",
+            "description": "Submit the active cart as COD or enabled ONLINE. Send idempotency_key in the JSON body. Identical retries return the existing order even after clearing the cart. Use a fresh key for a new purchase. New ONLINE orders require a signed preview. Send quotation_token after customer confirmation. Legacy COD without it has no reconfirmation protection. On checkout_reconfirmation_required, preview again, display the updated amount and obtain explicit confirmation. Never silently retry.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"idempotency_key\": \"{{idempotency_key}}\",\n  \"payment_method\": \"COD\",\n  \"shipping_address_id\": \"{{address_id}}\",\n  \"shipping_method_id\": \"{{shipping_method_id}}\"\n}",
+              "raw": "{\n  \"idempotency_key\": \"{{idempotency_key}}\",\n  \"payment_method\": \"COD\",\n  \"shipping_address_id\": \"{{address_id}}\",\n  \"shipping_method_id\": \"{{shipping_method_id}}\",\n  \"quotation_token\": \"{{quotation_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5106,6 +5136,49 @@
             "header": [],
             "description": "Chronological status changes without operational notes or staff identifiers.\nOpenAPI: customer_orders_history\nResponses: 200, 400, 401, 403, 404, 429, 503"
           }
+        },
+        {
+          "name": "POST /api/v1/orders/ (ONLINE)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/orders/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "Submit the active cart as COD or enabled ONLINE. Send idempotency_key in the JSON body. Identical retries return the existing order even after clearing the cart. Use a fresh key for a new purchase. New ONLINE orders require a signed preview. Send quotation_token after customer confirmation. Legacy COD without it has no reconfirmation protection. On checkout_reconfirmation_required, preview again, display the updated amount and obtain explicit confirmation. Never silently retry.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotency_key\": \"{{idempotency_key}}\",\n  \"payment_method\": \"ONLINE\",\n  \"shipping_address_id\": \"{{address_id}}\",\n  \"shipping_method_id\": \"{{shipping_method_id}}\",\n  \"quotation_token\": \"{{quotation_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const d = pm.response.code === 204 || !pm.response.text() ? {} : pm.response.json();",
+                  "  if (d.id) pm.environment.set(\"order_id\", d.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -7220,6 +7293,1452 @@
           }
         }
       ]
+    },
+    {
+      "name": "Payments - Customer",
+      "item": [
+        {
+          "name": "GET /api/v1/payments/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "{{method}}",
+                  "disabled": true
+                },
+                {
+                  "key": "order_id",
+                  "value": "{{order_id}}",
+                  "disabled": true
+                },
+                {
+                  "key": "ordering",
+                  "value": "{{ordering}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page_size",
+                  "value": "{{page_size}}",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "{{search}}",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "{{status}}",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Active customer JWT, own records only. "
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/payments/{id}/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/{{payment_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "{{payment_id}}",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only. "
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/{id}/retry/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/{{payment_id}}/retry/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "{{payment_id}}",
+                "retry",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only. Use a stable retry key. Only a verified unpaid order with failed attempts can reopen.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotency_key\": \"{{payments_retry_key}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/{id}/verify/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/{{payment_id}}/verify/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "{{payment_id}}",
+                "verify",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only. Check returned order_payment_status. An accepted callback can still be pending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"{{razorpay_order_id}}\",\n  \"razorpay_payment_id\": \"{{razorpay_payment_id}}\",\n  \"razorpay_signature\": \"{{razorpay_signature}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/initiate/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/initiate/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "initiate",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only. Reuse the same key for the same initiation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotency_key\": \"{{payments_initiate_key}}\",\n  \"order_id\": \"{{order_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Use customer JWTs for own records and separate staff JWTs for admin actions. Online payments and refund execution are disabled. Provider ingress requires signed events. Do not run this folder as a batch."
+    },
+    {
+      "name": "Payments - Admin",
+      "item": [
+        {
+          "name": "GET /api/v1/payments/admin/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "{{method}}",
+                  "disabled": true
+                },
+                {
+                  "key": "order_id",
+                  "value": "{{order_id}}",
+                  "disabled": true
+                },
+                {
+                  "key": "ordering",
+                  "value": "{{ordering}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page_size",
+                  "value": "{{page_size}}",
+                  "disabled": true
+                },
+                {
+                  "key": "reconciliation_required",
+                  "value": "{{reconciliation_required}}",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "{{search}}",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "{{status}}",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Staff JWT with payments.payment.view. "
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/payments/admin/{id}/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.payment.view and payments.transaction.view. "
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/payments/admin/{id}/cod/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.view. "
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/cod/dispute/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/dispute/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                "dispute",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.reconcile. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"AMOUNT_MISMATCH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/cod/reconcile/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/reconcile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                "reconcile",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.reconcile. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remittance_reference\": \"{{remittance_reference}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/cod/record/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/record/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                "record",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.record. Use one stable key per observation. Recording does not settle the order.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotency_key\": \"{{payments_cod_record_key}}\",\n  \"collected_amount\": \"{{collected_amount}}\",\n  \"currency\": \"INR\",\n  \"collector_type\": \"STAFF\",\n  \"collection_method\": \"CASH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/cod/reject/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/reject/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                "reject",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.verify. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"INVALID_REFERENCE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/cod/verify/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/cod/verify/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "cod",
+                "verify",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.cod.verify. Requires an independent verifier. No body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/reconcile/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/reconcile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "reconcile",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.transaction.reconcile. For COD send an empty object.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gateway_payment_id\": \"{{gateway_payment_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/{id}/recover/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/{{payment_id}}/recover/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "{{payment_id}}",
+                "recover",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.transaction.reconcile. ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gateway_order_id\": \"{{gateway_order_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/payments/admin/webhooks/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/webhooks/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "webhooks",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "event_type",
+                  "value": "{{event_type}}",
+                  "disabled": true
+                },
+                {
+                  "key": "ordering",
+                  "value": "{{ordering}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page_size",
+                  "value": "{{page_size}}",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "{{search}}",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "{{status}}",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Staff JWT with payments.webhook.view. "
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/v1/payments/admin/webhooks/{id}/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/webhooks/{{webhook_event_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "webhooks",
+                "{{webhook_event_id}}",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.webhook.view. "
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/payments/admin/webhooks/{id}/retry/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/webhooks/{{webhook_event_id}}/retry/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "webhooks",
+                "{{webhook_event_id}}",
+                "retry",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.webhook.retry. Requeue a supported dead-letter event. No body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Use customer JWTs for own records and separate staff JWTs for admin actions. Online payments and refund execution are disabled. Provider ingress requires signed events. Do not run this folder as a batch."
+    },
+    {
+      "name": "Payments - Provider webhook",
+      "item": [
+        {
+          "name": "POST /api/v1/payments/webhooks/razorpay/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Razorpay-Signature",
+                "value": "{{webhook_signature}}"
+              },
+              {
+                "key": "X-Razorpay-Event-Id",
+                "value": "{{provider_event_id}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/webhooks/razorpay/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "webhooks",
+                "razorpay",
+                ""
+              ]
+            },
+            "description": "Provider ingress only. No customer authentication, creation or capture.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{webhook_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Use customer JWTs for own records and separate staff JWTs for admin actions. Online payments and refund execution are disabled. Provider ingress requires signed events. Do not run this folder as a batch."
+    },
+    {
+      "name": "Refunds - Customer",
+      "item": [
+        {
+          "name": "GET /api/v1/payments/refunds/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/refunds/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "refunds",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/refunds/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "refunds",
+                    ""
+                  ]
+                },
+                "description": "Active customer JWT, own records only.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"count\": 123,\n  \"next\": \"http://api.example.org/accounts/?page=4\",\n  \"previous\": \"http://api.example.org/accounts/?page=2\",\n  \"results\": [\n    {\n      \"id\": \"33333333-3333-4333-8333-333333333333\",\n      \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n      \"amount\": \"10.00\",\n      \"currency\": \"INR\",\n      \"status\": \"REQUESTED\",\n      \"reason\": \"Payment adjustment\",\n      \"created_at\": \"2026-12-01T00:00:00Z\",\n      \"processed_at\": null\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/payments/refunds/{{refund_id}}/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/refunds/{{refund_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "refunds",
+                "{{refund_id}}",
+                ""
+              ]
+            },
+            "description": "Active customer JWT, own records only.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/refunds/{{refund_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "refunds",
+                    "{{refund_id}}",
+                    ""
+                  ]
+                },
+                "description": "Active customer JWT, own records only.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"REQUESTED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        }
+      ],
+      "description": "Use customer JWTs for own records and separate staff JWTs for admin actions. Online payments and refund execution are disabled. Provider ingress requires signed events. Do not run this folder as a batch."
+    },
+    {
+      "name": "Refunds - Admin",
+      "item": [
+        {
+          "name": "GET /api/v1/payments/admin/refunds/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.view.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.view.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"count\": 123,\n  \"next\": \"http://api.example.org/accounts/?page=4\",\n  \"previous\": \"http://api.example.org/accounts/?page=2\",\n  \"results\": [\n    {\n      \"id\": \"33333333-3333-4333-8333-333333333333\",\n      \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n      \"amount\": \"10.00\",\n      \"currency\": \"INR\",\n      \"status\": \"REQUESTED\",\n      \"reason\": \"Payment adjustment\",\n      \"created_at\": \"2026-12-01T00:00:00Z\",\n      \"processed_at\": null\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.request. Reuse the same key and payload for replay. Omit attempt_id for accepted settlement. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": \"{{payment_id}}\",\n  \"amount\": \"{{refund_amount}}\",\n  \"currency\": \"INR\",\n  \"reason_code\": \"ADJUSTMENT\",\n  \"source_reference\": \"{{refund_source}}\",\n  \"idempotency_key\": \"{{refund_key}}\"\n}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.request. Reuse the same key and payload for replay. Omit attempt_id for accepted settlement. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"payment_id\": \"{{payment_id}}\",\n  \"amount\": \"{{refund_amount}}\",\n  \"currency\": \"INR\",\n  \"reason_code\": \"ADJUSTMENT\",\n  \"source_reference\": \"{{refund_source}}\",\n  \"idempotency_key\": \"{{refund_key}}\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"REQUESTED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/payments/admin/refunds/{{refund_id}}/",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.view.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.view.  400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"REQUESTED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/{{refund_id}}/approve/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/approve/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                "approve",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.approve. Independent approver required. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/approve/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    "approve",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.approve. Independent approver required. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"APPROVED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/{{refund_id}}/cancel/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/cancel/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                "cancel",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.reject. Before execution only. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/cancel/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    "cancel",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.reject. Before execution only. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"CANCELLED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/{{refund_id}}/execute/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/execute/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                "execute",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.execute. Test only. Never retry uncertain creation. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/execute/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    "execute",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.execute. Test only. Never retry uncertain creation. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"PENDING\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/{{refund_id}}/reconcile/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/reconcile/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                "reconcile",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.reconcile. Read provider evidence only. Supply the ID for unknown creation. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action. For missing ID use {\"gateway_refund_id\":\"{{gateway_refund_id}}\"}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/reconcile/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    "reconcile",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.reconcile. Read provider evidence only. Supply the ID for unknown creation. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action. For missing ID use {\"gateway_refund_id\":\"{{gateway_refund_id}}\"}.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"PROCESSED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": \"2026-12-02T00:00:00Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/payments/admin/refunds/{{refund_id}}/reject/",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/reject/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                "admin",
+                "refunds",
+                "{{refund_id}}",
+                "reject",
+                ""
+              ]
+            },
+            "description": "Staff JWT with payments.refund.reject. Requested only. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": [
+            {
+              "name": "Success excerpt",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/payments/admin/refunds/{{refund_id}}/reject/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "payments",
+                    "admin",
+                    "refunds",
+                    "{{refund_id}}",
+                    "reject",
+                    ""
+                  ]
+                },
+                "description": "Staff JWT with payments.refund.reject. Requested only. 400 invalid input, 401/403 access denied, 404 unavailable, 409 conflict, 429 back off, 503 check status before further action.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"33333333-3333-4333-8333-333333333333\",\n  \"order_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"amount\": \"10.00\",\n  \"currency\": \"INR\",\n  \"status\": \"REJECTED\",\n  \"reason\": \"Payment adjustment\",\n  \"created_at\": \"2026-12-01T00:00:00Z\",\n  \"processed_at\": null\n}"
+            }
+          ]
+        }
+      ],
+      "description": "Use customer JWTs for own records and separate staff JWTs for admin actions. Online payments and refund execution are disabled. Provider ingress requires signed events. Do not run this folder as a batch."
     }
   ]
 }

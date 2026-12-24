@@ -267,6 +267,12 @@ class Payment(_Evidence):
             _check("pay_review_reason", Q(reconciliation_required=False) | ~Q(reconciliation_reason="")),
         ]
 
+    def save(self, **kwargs):
+        raise ValidationError("Use the payment service for financial changes.")
+
+    def _save_financial_state(self):
+        return super().save()
+
     def clean(self):
         super().clean()
         if self.order_id:
@@ -352,6 +358,12 @@ class PaymentAttempt(_RequestEvidence):
             _check("attempt_fail_time", ~Q(status="FAILED") | _present("failed_at")),
         ]
 
+    def save(self, **kwargs):
+        raise ValidationError("Use the trusted payment evidence service.")
+
+    def _save_financial_state(self):
+        return super().save()
+
     def clean(self):
         super().clean()
         payment = _linked_payment(self)
@@ -417,6 +429,12 @@ class PaymentWebhookEvent(_Evidence):
             _check("event_retry", ~Q(status="RETRY_PENDING") | _present("next_retry_at")),
             _check("event_parent", Q(attempt__isnull=True) | _present("payment")),
         ]
+
+    def save(self, **kwargs):
+        raise ValidationError("Use the trusted payment evidence service.")
+
+    def _save_financial_state(self):
+        return super().save()
 
     def clean(self):
         super().clean()
@@ -492,6 +510,12 @@ class CODCollection(_RequestEvidence):
                       & (Q(collector_type="STAFF") | _present("remittance_reference")))),
             _check("cod_dispute_reason", ~Q(status__in=["DISPUTED", "REJECTED"]) | ~Q(discrepancy_reason="")),
         ]
+
+    def save(self, **kwargs):
+        raise ValidationError("Use the COD collection service.")
+
+    def _save_financial_state(self):
+        return super().save()
 
     def clean(self):
         super().clean()

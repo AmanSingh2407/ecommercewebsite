@@ -129,7 +129,21 @@ MODULE_PERMISSIONS = [
     ("orders", "order.update", "Update Orders", "update"),
     ("orders", "order.cancel", "Cancel Orders", "cancel"),
     ("orders", "order.refund", "Process Refunds", "refund"),
+    ("payments", "payment.view", "View Payments", "view"),
     ("payments", "transaction.view", "View Payment Transactions", "view"),
+    ("payments", "transaction.reconcile", "Review Payment Reconciliation", "reconcile"),
+    ("payments", "cod.view", "View COD Collections", "view"),
+    ("payments", "cod.record", "Record COD Collections", "record"),
+    ("payments", "cod.verify", "Verify or Reject COD Collections", "verify"),
+    ("payments", "cod.reconcile", "Reconcile or Dispute COD Collections", "reconcile"),
+    ("payments", "webhook.view", "View Payment Webhooks", "view"),
+    ("payments", "refund.view", "View Refunds", "view"),
+    ("payments", "refund.request", "Request Refunds", "request"),
+    ("payments", "refund.approve", "Approve Refunds", "approve"),
+    ("payments", "refund.reject", "Reject Refunds", "reject"),
+    ("payments", "refund.execute", "Execute Refunds", "execute"),
+    ("payments", "refund.reconcile", "Reconcile Refunds", "reconcile"),
+    ("payments", "webhook.retry", "Retry Failed Payment Webhooks", "retry"),
 
     # Shipping
     ("shipping", "shipment.view", "View Shipments", "view"),
@@ -170,7 +184,9 @@ class Command(BaseCommand):
         permissions_dict = {}
         for module, action_key, name, action in MODULE_PERMISSIONS:
             code = f"{module}.{action_key}"
-            perm, created = Permission.objects.update_or_create(
+            # Never reactivate a deliberately disabled financial permission.
+            sync = Permission.objects.get_or_create if module == "payments" else Permission.objects.update_or_create
+            perm, created = sync(
                 code=code,
                 defaults={
                     "name": name,
@@ -201,7 +217,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Synchronized {len(roles_dict)} system roles."))
 
         # 3. Role-Permission Mappings (Idempotent)
-        all_perm_codes = set(permissions_dict.keys())
+        # Financial access is explicitly provisioned outside this seed. Keep existing grants.
+        all_perm_codes = {code for code in permissions_dict if not code.startswith("payments.")}
 
         ROLE_MAPPINGS = {
             "store_owner": all_perm_codes,
@@ -225,7 +242,7 @@ class Command(BaseCommand):
                 c for c in all_perm_codes if c.startswith("promotions.") or c.startswith("customers.customer.view")
             },
             "finance_manager": {
-                c for c in all_perm_codes if c.startswith("payments.") or c.startswith("reports.") or c.startswith("orders.order.view")
+                c for c in all_perm_codes if c.startswith("reports.") or c.startswith("orders.order.view")
                 or c == "shipping.rate.view"
             },
             "support_agent": {

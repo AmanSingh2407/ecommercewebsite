@@ -359,6 +359,7 @@ def _compute_shipping_charges_and_tax(
     store_ctx: dict,
     cod_allowed: bool,
     is_cod: bool,
+    include_tax_context: bool = False,
 ) -> dict:
     """Compute base shipping, threshold discount, COD fee, tax breakdown, and payable total."""
     pricing_settings = store_ctx["pricing"]
@@ -430,6 +431,9 @@ def _compute_shipping_charges_and_tax(
     total_shipping_cost = quantize_money(shipping_payable + cod_payable)
 
     return {
+        **({"shipping_tax_rate_id": shipping_method.tax_rate_id,
+            "shipping_tax_percentage": rate_pct if shipping_method.is_taxable else ZERO}
+           if include_tax_context else {}),
         "base_shipping_charge": base_shipping_charge,
         "free_shipping_threshold": threshold,
         "is_free_shipping": shipping_charge == ZERO,
@@ -876,6 +880,7 @@ def calculate_shipping_quote(
     postal_code: str | None = None,
     currency: str | None = None,
     is_cod: bool = False,
+    include_tax_context: bool = False,
 ) -> dict:
     """Calculate the authoritative shipping quote for a selected method, destination, and subtotal."""
     store_ctx = _load_store_shipping_context()
@@ -929,6 +934,7 @@ def calculate_shipping_quote(
         store_ctx=store_ctx,
         cod_allowed=cod_allowed,
         is_cod=is_cod,
+        include_tax_context=include_tax_context,
     )
     est_min, est_max = _resolve_estimated_days(
         shipping_method=method_obj,

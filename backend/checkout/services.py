@@ -7,7 +7,10 @@ from accounts.models import Address, User
 from cart import services as cart
 from orders.models import Order
 from orders.services import calculate_order_totals
+from payments import services as payments
 from shipping import services as shipping
+
+from . import quotations
 
 
 class CheckoutError(ValidationError):
@@ -44,13 +47,19 @@ def initialize_checkout(*, user):
         "id", "address_type", "city", "state", "postal_code", "country", "is_default"
     ))
     cod = shipping.is_cod_enabled()
+    online = payments.online_available(summary["currency"])
+    if online:
+        try:
+            quotations._config()
+        except quotations.SigningUnavailable:
+            online = False
     try:
         cart.validate_checkout_summary(summary)
     except cart.CartValidationError as exc:
         reason = exc.error_code
     else:
         reason = "address_required" if not addresses else None
-        if not reason and not cod:
+        if not reason and not (cod or online):
             reason = "payment_unavailable"
     return {
         "cart": {**{k: summary[k] for k in (
@@ -62,7 +71,7 @@ def initialize_checkout(*, user):
         "reason": reason,
         "payment_capabilities": [
             {"method": Order.PaymentMethod.COD, "enabled": cod},
-            {"method": Order.PaymentMethod.ONLINE, "enabled": False},
+            {"method": Order.PaymentMethod.ONLINE, "enabled": online},
         ],
     }
 
@@ -71,8 +80,11 @@ def preview_checkout(*, user, shipping_address_id, shipping_method_id, payment_m
                      billing_address_id=None):
     """No cart creation, row locks, reservations, order records or persisted quotes."""
     summary = cart.validate_checkout_summary(_summary(user))
-    if payment_method != Order.PaymentMethod.COD:
+    cod = payment_method == Order.PaymentMethod.COD
+    if not cod and payment_method != Order.PaymentMethod.ONLINE:
         raise CheckoutError("Payment unavailable.", code="payment_unavailable")
+    if not cod:
+        payments.online_gateway(summary["currency"])
     try:
         method = UUID(str(shipping_method_id))
     except ValueError as exc:
@@ -81,18 +93,25 @@ def preview_checkout(*, user, shipping_address_id, shipping_method_id, payment_m
     if any(type(pk) is not int or not 0 < pk < 2**63 for pk in (shipping_address_id, billing_id)):
         raise CheckoutError("Address unavailable.", code="invalid_address")
     ids = {shipping_address_id, billing_id}
-    addresses = Address.objects.filter(user=user).only(
-        "country", "state", "city", "postal_code"
-    ).in_bulk(ids)
+    addresses = Address.objects.filter(user=user).in_bulk(ids)
     if addresses.keys() != ids:
         raise CheckoutError("Address unavailable.", code="invalid_address")
     quote = shipping.calculate_shipping_quote(
         shipping_method=method, address=addresses[shipping_address_id],
-        eligible_subtotal=summary["subtotal"], currency=summary["currency"], is_cod=True,
+        eligible_subtotal=summary["subtotal"], currency=summary["currency"], is_cod=cod,
+        include_tax_context=True,
     )
+    amounts = calculate_order_totals(summary, quote)
+    if not cod:
+        payments.online_gateway(summary["currency"], amounts["grand_total"])
+    digest = quotations.fingerprint(user, addresses[shipping_address_id], addresses[billing_id],
+                                    payment_method, summary, quote, amounts)
+    token, expires = quotations.issue(user, digest)
     return {
+        "quotation_token": token,
+        "quotation_expires_at": expires,
         "items": list(_items(summary)),
-        "financials": calculate_order_totals(summary, quote),
+        "financials": amounts,
         "shipping_method_id": quote["shipping_method_id"],
         "shipping_method_name": quote["shipping_method_name"],
         "estimated_min_days": quote["estimated_min_days"],

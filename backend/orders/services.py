@@ -15,12 +15,14 @@ from django.utils import timezone
 from accounts.models import Address, User
 from authorization.services import has_permission
 from cart import services as cart
-from catalog.models import ProductPrice
+from catalog.models import Product, ProductPrice, ProductVariant, TaxRate
 from catalog.pricing import acquire_store_config_lock, quantize_money, serialize_product_price
+from checkout import quotations
 from inventory import services as stock
 from inventory.models import Inventory, StockReservation
-from shipping.models import ShippingMethod
-from shipping.services import calculate_shipping_quote
+from payments import services as payments
+from shipping.models import ShippingMethod, ShippingRate, ShippingZone, ShippingZoneRule
+from shipping.services import ShippingError, calculate_shipping_quote
 
 from .models import Order, OrderAddress, OrderItem, OrderStatusHistory, OrderStatus as S, PaymentStatus as P
 
@@ -45,6 +47,10 @@ def _atomic(operation):
                 return operation(*args, **kwargs)
         except OrderError:
             raise
+        except payments.PaymentError as exc:
+            raise OrderError("Payment validation failed.", code=exc.code) from None
+        except (ShippingError, cart.CartError) as exc:
+            raise OrderError("Checkout selection unavailable.", code=exc.error_code) from exc
         except (ValidationError, IntegrityError, ObjectDoesNotExist, DecimalException) as exc:
             raise OrderError("Order validation failed.", code="order_validation") from exc
     return execute
@@ -152,9 +158,50 @@ def _save_line(order, line, inventory, price):
     item.save()
 
 
+def _delivery(method_id, shipping, summary, cod):
+    return calculate_shipping_quote(
+        shipping_method=method_id, eligible_subtotal=summary["subtotal"], address=shipping,
+        currency=summary["currency"], is_cod=cod, include_tax_context=True,
+    )
+
+
+def _selection(summary, quote):
+    """IDs that must still be covered by our locks after rebuilding the live cart."""
+    return (
+        sorted((line["id"], _target(line), line["unit_pricing"]["id"],
+                line["unit_pricing"]["tax_rate"]) for line in summary["items"]),
+        quote["zone_id"], quote["matched_rule_id"], quote["shipping_method_id"],
+        quote["shipping_rate_id"], quote["shipping_tax_rate_id"],
+    )
+
+
+def _lock_selection(summary, quote):
+    # Follow catalog writer order (tax -> product -> variant -> price), then delivery.
+    lines = summary["items"]
+    taxes = {line["unit_pricing"]["tax_rate"] for line in lines}
+    taxes.add(quote["shipping_tax_rate_id"])
+    for model, ids in (
+        (TaxRate, taxes - {None}),
+        (Product, {line["product"].pk for line in lines}),
+        (ProductVariant, {line["variant"].pk for line in lines if line["variant"]}),
+    ):
+        if ids:
+            list(model.objects.select_for_update().filter(pk__in=ids).order_by("pk").values_list("pk", flat=True))
+    price_ids = [line["unit_pricing"]["id"] for line in lines]
+    prices = {str(p.pk): p for p in ProductPrice.objects.select_for_update(of=("self",))
+              .select_related("tax_rate").filter(pk__in=price_ids).order_by("pk")}
+    if set(prices) != set(price_ids):
+        raise OrderError("Price no longer available.", code="price_changed")
+    ShippingZone.objects.select_for_update().get(pk=quote["zone_id"])
+    ShippingZoneRule.objects.select_for_update().get(pk=quote["matched_rule_id"])
+    method = ShippingMethod.objects.select_for_update().get(pk=quote["shipping_method_id"], is_active=True)
+    ShippingRate.objects.select_for_update().get(pk=quote["shipping_rate_id"])
+    return prices, method, _lock_stock([_target(line) for line in lines])
+
+
 @_atomic
 def place_order(*, user, shipping_address_id, shipping_method_id, payment_method,
-                idempotency_key, billing_address_id=None, customer_note=""):
+                idempotency_key, billing_address_id=None, customer_note="", quotation_token=None):
     """Return (order, created). Only trusted backend callers can use this service."""
     customer = _actor(user, lock=True)
     if (not isinstance(idempotency_key, str) or not 1 <= len(idempotency_key.strip()) <= 128
@@ -175,25 +222,33 @@ def place_order(*, user, shipping_address_id, shipping_method_id, payment_method
     if existing:
         if existing.request_fingerprint != fingerprint:
             raise IdempotencyConflict("Key already used for another request.", code="idempotency_conflict")
+        if quotation_token is not None:
+            quotations.verify(customer, quotation_token, replay=True)
         return existing, False
 
+    if payment_method == Order.PaymentMethod.ONLINE:
+        payments.require_online_quotation(quotation_token)
+    if quotation_token is not None:
+        quotations.verify(customer, quotation_token)
     acquire_store_config_lock()
     summary = cart.validate_cart_for_checkout(user=customer)
     shipping, billing = _addresses(customer, shipping_address_id, billing_id)
-    lines = summary["items"]
-    price_ids = [line["unit_pricing"]["id"] for line in lines]
-    prices = {str(p.pk): p for p in ProductPrice.objects.select_for_update(of=("self",))
-              .select_related("tax_rate").filter(pk__in=price_ids).order_by("pk")}
-    if set(prices) != set(price_ids):
-        raise OrderError("Price no longer available.", code="price_changed")
-    method = ShippingMethod.objects.get(pk=method_id, is_active=True)
     cod = payment_method == Order.PaymentMethod.COD
-    quote = calculate_shipping_quote(
-        shipping_method=method, eligible_subtotal=summary["subtotal"], address=shipping,
-        currency=summary["currency"], is_cod=cod,
-    )
+    initial = _delivery(method_id, shipping, summary, cod)
+    selected = _selection(summary, initial)
+    prices, method, locked = _lock_selection(summary, initial)
+
+    # A writer may have committed while we waited. Re-read under the locks before
+    # comparing or snapshotting. Never proceed with a newly selected, unlocked row.
+    summary = cart.validate_cart_for_checkout(user=customer)
+    lines = summary["items"]
+    quote = _delivery(method_id, shipping, summary, cod)
     amounts = calculate_order_totals(summary, quote)
-    locked = _lock_stock([_target(line) for line in lines])
+    if quotation_token is not None:
+        current = quotations.fingerprint(customer, shipping, billing, payment_method, summary, quote, amounts)
+        quotations.reconfirm(customer, quotation_token, current)
+    if _selection(summary, quote) != selected:
+        raise OrderError("Checkout selection changed.", code="price_changed")
     now = timezone.now()
     order = Order.objects.create(
         customer=customer, customer_email=customer.email, customer_note=customer_note,
@@ -211,6 +266,12 @@ def place_order(*, user, shipping_address_id, shipping_method_id, payment_method
     _save_address(order, shipping, OrderAddress.AddressType.SHIPPING)
     if billing != shipping:
         _save_address(order, billing, OrderAddress.AddressType.BILLING)
+    # The new order is still private to this transaction. Any payment failure
+    # rolls back the snapshots, reservations and the entire placement.
+    try:
+        payments._initialize_payment(order=order)
+    except payments.PaymentError as exc:
+        raise OrderError("Payment could not be initialized.", code=exc.code) from None
     OrderStatusHistory.objects.create(order=order, new_status=S.PENDING, changed_by=customer,
                                       reason="Order placed")
     cart.clear_cart(user=customer)
@@ -268,6 +329,26 @@ def _coordinate_stock(order, target, actor):
             )
 
 
+def _confirm_online_capture(order, payment, winner):
+    """Settlement holds Order -> Payment -> Attempt. Consume inventory in the same transaction."""
+    if (not transaction.get_connection().in_atomic_block or order.status != S.PENDING
+            or order.payment_method != Order.PaymentMethod.ONLINE or order.payment_status != P.PENDING
+            or payment.order_id != order.pk or payment.status != payment.Status.CAPTURED
+            or not winner.is_settlement or winner.payment_id != payment.pk
+            or payment.captured_amount != order.grand_total):
+        raise InvalidTransition("Verified capture required.")
+    _coordinate_stock(order, S.CONFIRMED, None)
+    now = timezone.now()
+    if now >= payment.expires_at:
+        raise InvalidTransition("Payment deadline passed.")
+    order.confirmed_at, order.payment_expires_at, order.status = now, None, S.CONFIRMED
+    order.save()
+    order.payment_status = P.PAID
+    order._save_payment_status()
+    OrderStatusHistory.objects.create(order=order, previous_status=S.PENDING, new_status=S.CONFIRMED,
+                                      reason="Verified online payment")
+
+
 @_atomic
 def _transition(order, target, actor, reason, *, customer_only=False):
     actor = _actor(actor) if target != S.EXPIRED else None
@@ -307,10 +388,15 @@ def _transition(order, target, actor, reason, *, customer_only=False):
                                         or current.payment_status != P.UNPAID):
             raise InvalidTransition("Only unpaid COD can be restored.")
     elif current.payment_method == Order.PaymentMethod.ONLINE:
-        # No trusted payment verification provider exists yet.
-        raise InvalidTransition("Online payment verification unavailable.")
+        if target == S.CONFIRMED or current.payment_status != P.PAID:
+            raise InvalidTransition("Verified payment required.")
     elif current.payment_status not in (P.UNPAID, P.PAID):
         raise InvalidTransition("Incompatible COD payment state.")
+
+    try:
+        payments._sync_transition(order=current, target=target, now=now)
+    except payments.PaymentError:
+        raise InvalidTransition("Payment review required.") from None
 
     if target in (S.CONFIRMED, S.CANCELLED, S.EXPIRED):
         _coordinate_stock(current, target, actor)

@@ -174,16 +174,27 @@ class Order(BaseModel):
             if changed:
                 raise ValidationError({key: "Placed order values are immutable." for key in changed})
 
+    def _save_payment_status(self):
+        """Payment service only, with the order and its evidence locked."""
+        self.full_clean()
+        super().save(update_fields={"payment_status", "updated_at"})
+
     def save(self, **kwargs):
         self.full_clean()
-        if not self._state.adding:
+        if self._state.adding:
+            expected = PaymentStatus.UNPAID if self.payment_method == PaymentMethod.COD else PaymentStatus.PENDING
+            if self.payment_status != expected:
+                raise ValidationError("New orders cannot be settled.")
+        else:
             fields = kwargs.get("update_fields")
             if fields is None:
-                fields = self._mutable_fields
-            else:
-                fields = set(fields)
-                if not fields:
-                    return
+                fields = self._mutable_fields - {"payment_status"}
+            if ("payment_status" in fields or
+                    not type(self).objects.filter(pk=self.pk, payment_status=self.payment_status).exists()):
+                raise ValidationError("Use the payment service to change financial status.")
+            fields = set(fields)
+            if not fields:
+                return
             if not fields.issubset(self._mutable_fields):
                 raise ValidationError("Only order lifecycle fields can be updated.")
             kwargs["update_fields"] = set(fields) | {"updated_at"}
