@@ -1,3 +1,4 @@
+# Gateway Error
 class GatewayError(Exception):
     """Only pass fixed internal codes. Never attach the provider response."""
 

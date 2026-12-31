@@ -51,6 +51,7 @@ _KNOWN_INTEGRITY_CONSTRAINT_MESSAGES = {
 }
 
 
+# Translate Django Validation Error
 def _translate_django_validation_error(exc: DjangoValidationError):
     """Convert Django ValidationError into DRF ValidationError cleanly."""
     if hasattr(exc, "message_dict"):
@@ -58,6 +59,7 @@ def _translate_django_validation_error(exc: DjangoValidationError):
     raise serializers.ValidationError(exc.messages) from exc
 
 
+# Translate Known Integrity Error
 def _translate_known_integrity_error(exc: IntegrityError):
     """Convert known Shipping uniqueness/exclusion IntegrityErrors to ValidationError; re-raise others."""
     cause = exc.__cause__
@@ -77,6 +79,7 @@ def _translate_known_integrity_error(exc: IntegrityError):
 # Strict Primitive Fields & Input Mixin
 
 
+# Strict Input Mixin
 class StrictInputMixin:
     """Reject unknown request fields rather than silently ignoring tampered/typo keys."""
 
@@ -95,6 +98,7 @@ class StrictInputMixin:
         return super().to_internal_value(data)
 
 
+# Strict String Field
 class StrictStringField(serializers.CharField):
     """String field rejecting booleans, integers, floats, lists, and dicts (preserves leading zeros)."""
 
@@ -104,6 +108,7 @@ class StrictStringField(serializers.CharField):
         return super().to_internal_value(data)
 
 
+# Strict Int Field
 class StrictIntField(serializers.IntegerField):
     """Integer field rejecting booleans, floats, Decimals, and non-integer strings."""
 
@@ -118,6 +123,7 @@ class StrictIntField(serializers.IntegerField):
         return super().to_internal_value(data)
 
 
+# Strict Decimal Field
 class StrictDecimalField(serializers.DecimalField):
     """Decimal field explicitly rejecting booleans while serializing two-decimal strings."""
 
@@ -134,6 +140,7 @@ class StrictDecimalField(serializers.DecimalField):
 # Admin Configuration ModelSerializers
 
 
+# Shipping Management Serializer
 class ShippingManagementSerializer(StrictInputMixin, serializers.ModelSerializer):
     """Keep model validation and constraint handling identical for all staff writes."""
 
@@ -144,9 +151,11 @@ class ShippingManagementSerializer(StrictInputMixin, serializers.ModelSerializer
                 raise serializers.ValidationError({key: ["This field is read-only."] for key in immutable})
         return super().to_internal_value(data)
 
+    # Create Operation
     def create(self, validated_data):
         return self._save(self.Meta.model(**validated_data))
 
+    # Update Operation
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -166,6 +175,7 @@ class ShippingManagementSerializer(StrictInputMixin, serializers.ModelSerializer
         return instance
 
 
+# Shipping Zone Serializer
 @extend_schema_serializer(component_name="ShippingZone")
 class ShippingZoneSerializer(ShippingManagementSerializer):
     """Serializer for managing dynamic delivery regions (ShippingZone)."""
@@ -204,6 +214,7 @@ class ShippingZoneSerializer(ShippingManagementSerializer):
             return ""
         return value.strip().lower().replace("-", "_")
 
+    # Input Validation
     def validate(self, attrs):
         if self.instance is None and not attrs.get("code") and attrs.get("name"):
             attrs["code"] = slugify(attrs["name"]).replace("-", "_")
@@ -212,6 +223,7 @@ class ShippingZoneSerializer(ShippingManagementSerializer):
         return attrs
 
 
+# Shipping Zone Rule Serializer
 @extend_schema_serializer(component_name="ShippingZoneRule")
 class ShippingZoneRuleSerializer(ShippingManagementSerializer):
     """Serializer for geographic/postal zone rules supporting partial updates."""
@@ -267,6 +279,7 @@ class ShippingZoneRuleSerializer(ShippingManagementSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    # Input Validation
     def validate(self, attrs):
         inst = self.instance
         country = attrs.get("country", inst.country if inst else "").strip()
@@ -399,6 +412,7 @@ class ShippingZoneRuleSerializer(ShippingManagementSerializer):
         return attrs
 
 
+# Shipping Method Serializer
 @extend_schema_serializer(component_name="ShippingMethod")
 class ShippingMethodSerializer(ShippingManagementSerializer):
     """Serializer for managing ShippingMethod delivery tiers and tax settings."""
@@ -457,6 +471,7 @@ class ShippingMethodSerializer(ShippingManagementSerializer):
             return ""
         return value.strip().lower().replace("-", "_")
 
+    # Input Validation
     def validate(self, attrs):
         inst = self.instance
         if inst is None and not attrs.get("code") and attrs.get("name"):
@@ -492,6 +507,7 @@ class ShippingMethodSerializer(ShippingManagementSerializer):
         return attrs
 
 
+# Shipping Rate Serializer
 @extend_schema_serializer(component_name="ShippingRate")
 class ShippingRateSerializer(ShippingManagementSerializer):
     """Serializer for zone- and method-scoped FLAT and ORDER_VALUE_SLAB rates."""
@@ -567,6 +583,7 @@ class ShippingRateSerializer(ShippingManagementSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    # Input Validation
     def validate(self, attrs):
         inst = self.instance
         raw_currency = attrs.get("currency", inst.currency if inst else None)
@@ -632,6 +649,7 @@ class ShippingRateSerializer(ShippingManagementSerializer):
 # Customer Request Serializers
 
 
+# Shipping Destination Serializer
 @extend_schema_serializer(component_name="ShippingDestinationInput")
 class ShippingDestinationSerializer(StrictInputMixin, serializers.Serializer):
     """Normalized customer destination payload preserving leading zeros and alphanumeric postcodes."""
@@ -660,6 +678,7 @@ class ShippingDestinationSerializer(StrictInputMixin, serializers.Serializer):
         help_text="Postal/ZIP/PIN code string (leading zeros preserved).",
     )
 
+    # Input Validation
     def validate(self, attrs):
         try:
             return services.normalize_destination(
@@ -672,6 +691,7 @@ class ShippingDestinationSerializer(StrictInputMixin, serializers.Serializer):
             _translate_django_validation_error(exc)
 
 
+# Shipping Address Selection Serializer
 @extend_schema_serializer(component_name="ShippingAddressSelectionInput")
 class ShippingAddressSelectionSerializer(StrictInputMixin, serializers.Serializer):
     """Request payload selecting an existing customer Accounts Address by integer PK."""
@@ -682,6 +702,7 @@ class ShippingAddressSelectionSerializer(StrictInputMixin, serializers.Serialize
     )
 
 
+# Shipping Serviceability Request Serializer
 @extend_schema_serializer(component_name="ShippingServiceabilityInput")
 class ShippingServiceabilityRequestSerializer(StrictInputMixin, serializers.Serializer):
     """Supply an inline destination or an authenticated customer's saved address."""
@@ -700,6 +721,7 @@ class ShippingServiceabilityRequestSerializer(StrictInputMixin, serializers.Seri
         help_text="Inline normalized destination (mutually exclusive with address_id).",
     )
 
+    # Input Validation
     def validate(self, attrs):
         has_address = attrs.get("address_id") is not None
         has_dest = attrs.get("destination") is not None
@@ -710,6 +732,7 @@ class ShippingServiceabilityRequestSerializer(StrictInputMixin, serializers.Seri
         return attrs
 
 
+# Shipping Methods Request Serializer
 @extend_schema_serializer(component_name="ShippingMethodsQueryInput")
 class ShippingMethodsRequestSerializer(ShippingServiceabilityRequestSerializer):
     """Customer input for querying available shipping methods using Cart subtotal."""
@@ -721,6 +744,7 @@ class ShippingMethodsRequestSerializer(ShippingServiceabilityRequestSerializer):
     )
 
 
+# Shipping Quote Request Serializer
 @extend_schema_serializer(component_name="ShippingQuoteRequestInput")
 class ShippingQuoteRequestSerializer(ShippingMethodsRequestSerializer):
     """Select one shipping method for the live Cart."""
@@ -748,6 +772,7 @@ class ShippingQuoteRequestSerializer(ShippingMethodsRequestSerializer):
             raise serializers.ValidationError("shipping_method_code cannot be blank.")
         return cleaned
 
+    # Input Validation
     def validate(self, attrs):
         attrs = super().validate(attrs)
         has_method_id = attrs.get("shipping_method_id") is not None
@@ -763,6 +788,7 @@ class ShippingQuoteRequestSerializer(ShippingMethodsRequestSerializer):
 # Customer Read-Only Response Serializers (Zero DB Queries)
 
 
+# Shipping Serviceability Response Serializer
 @extend_schema_serializer(component_name="ShippingServiceabilityResponse")
 class ShippingServiceabilityResponseSerializer(serializers.Serializer):
     """Read-only response matching ``shipping.services.check_serviceability()``."""
@@ -775,6 +801,7 @@ class ShippingServiceabilityResponseSerializer(serializers.Serializer):
     reason = serializers.CharField(read_only=True, allow_null=True)
 
 
+# Shipping Quote Response Serializer
 @extend_schema_serializer(component_name="ShippingQuoteResponse")
 class ShippingQuoteResponseSerializer(serializers.Serializer):
     """Read-only quote response matching ``calculate_shipping_quote()`` and method list items.
@@ -823,6 +850,7 @@ class ShippingQuoteResponseSerializer(serializers.Serializer):
     estimated_max_days = serializers.IntegerField(read_only=True)
 
 
+# Shipping Methods Response Serializer
 @extend_schema_serializer(component_name="ShippingMethodsResponse")
 class ShippingMethodsResponseSerializer(serializers.Serializer):
     """Read-only response matching ``shipping.services.get_available_shipping_methods()``."""
@@ -836,6 +864,7 @@ class ShippingMethodsResponseSerializer(serializers.Serializer):
     methods = ShippingQuoteResponseSerializer(many=True, read_only=True)
 
 
+# Shipping Error Response Serializer
 @extend_schema_serializer(component_name="ShippingErrorResponse")
 class ShippingErrorResponseSerializer(serializers.Serializer):
     """Structured error response schema for Shipping API endpoints."""

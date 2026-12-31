@@ -20,6 +20,7 @@ from .models import Payment
 from .services import PaymentError
 
 
+# Gateway Tests
 class GatewayTests(Fixtures, TransactionTestCase):
     def setUp(self):
         super().setUp()

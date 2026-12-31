@@ -3,12 +3,14 @@ from django.contrib import admin
 from .models import Role, Permission, RolePermission, UserRoleAssignment
 
 
+# Role Permission Inline
 class RolePermissionInline(SuperuserAdminWrites, admin.TabularInline):
     model = RolePermission
     extra = 1
     autocomplete_fields = ["permission"]
 
 
+# Role Admin
 @admin.register(Role)
 class RoleAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     list_display = ("name", "code", "is_system_role", "is_active", "updated_at")
@@ -23,6 +25,7 @@ class RoleAdmin(SuperuserAdminWrites, admin.ModelAdmin):
         return self.readonly_fields
 
 
+# Permission Admin
 @admin.register(Permission)
 class PermissionAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     list_display = ("name", "code", "module", "action", "is_active")
@@ -31,6 +34,7 @@ class PermissionAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
 
 
+# Role Permission Admin
 @admin.register(RolePermission)
 class RolePermissionAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     list_display = ("role", "permission", "created_at")
@@ -39,6 +43,7 @@ class RolePermissionAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     autocomplete_fields = ["role", "permission"]
 
 
+# User Role Assignment Admin
 @admin.register(UserRoleAssignment)
 class UserRoleAssignmentAdmin(SuperuserAdminWrites, admin.ModelAdmin):
     list_display = ("user", "role", "is_active", "assigned_at", "assigned_by", "expires_at")

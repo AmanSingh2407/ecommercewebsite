@@ -16,6 +16,7 @@ from .models import Order
 from .tests import Fixtures
 
 
+# Customer Orders API
 class CustomerOrdersAPI(Fixtures, APITestCase):
     root = "/api/v1/orders/"
 

@@ -45,6 +45,7 @@ def _dummy_image(name: str = "thumb.png") -> SimpleUploadedFile:
     return SimpleUploadedFile(name, png_bytes, content_type="image/png")
 
 
+# Cart Wishlist Test Mixin
 class CartWishlistTestMixin:
     """Shared catalog, inventory, pricing, and customer fixtures."""
 
@@ -210,6 +211,7 @@ class CartWishlistTestMixin:
         )
 
 
+# Cart Models And Admin Test Case
 class CartModelsAndAdminTestCase(CartWishlistTestMixin, TestCase):
     """Verify Cart/Wishlist model validation, constraints, and read-only admin."""
 
@@ -274,6 +276,7 @@ class CartModelsAndAdminTestCase(CartWishlistTestMixin, TestCase):
             self.assertNotIn("delete_selected", ma.get_actions(request))
 
 
+# Cart Wishlist Services Test Case
 class CartWishlistServicesTestCase(CartWishlistTestMixin, TestCase):
     """Service-layer stabilization, timestamps, pricing, visibility, and rollback tests."""
 
@@ -798,6 +801,7 @@ class CartWishlistServicesTestCase(CartWishlistTestMixin, TestCase):
         self.assertTrue(summary["items"][0]["is_available"])
 
 
+# Cart Wishlist API Test Case
 class CartWishlistAPITestCase(CartWishlistTestMixin, APITestCase):
     """End-to-end API tests for Cart and Wishlist endpoints."""
 

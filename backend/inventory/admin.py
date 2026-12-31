@@ -15,6 +15,7 @@ from inventory import services
 from inventory.models import Inventory, StockMovement, StockReservation
 
 
+# No Delete Admin Mixin
 class NoDeleteAdminMixin:
     """Prevent hard deletions from Django Admin to preserve audit integrity."""
 
@@ -33,6 +34,7 @@ def _sync_instance_from_saved(target, saved) -> None:
         setattr(target, field.attname, getattr(saved, field.attname))
 
 
+# Inventory Admin
 @admin.register(Inventory)
 class InventoryAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     """Admin interface for inventory configuration and monitoring."""
@@ -139,6 +141,7 @@ class InventoryAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
             )
 
 
+# Stock Movement Admin
 @admin.register(StockMovement)
 class StockMovementAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     """Strictly read-only admin view for physical stock movement audit history."""
@@ -184,6 +187,7 @@ class StockMovementAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
         return False
 
 
+# Stock Reservation Admin
 @admin.register(StockReservation)
 class StockReservationAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     """Read-only admin view for stock reservations with safe expiry action."""

@@ -2,6 +2,7 @@ from django.apps import apps
 from django.test import SimpleTestCase
 
 
+# Project Structure Test Case
 class ProjectStructureTestCase(SimpleTestCase):
     """
     Validates that all architectural apps are loaded in Django's application registry.
@@ -40,6 +41,12 @@ class ProjectStructureTestCase(SimpleTestCase):
         "ProductImage",
         "TaxRate",
         "ProductPrice",
+        "VendorOffer",
+        "VendorOfferReview",
+        "VendorOfferEvent",
+        "VendorOfferPrice",
+        "VendorOfferBulkPriceTier",
+        "VendorOfferPriceHistory",
     }
 
     EXPECTED_INVENTORY_MODELS = {

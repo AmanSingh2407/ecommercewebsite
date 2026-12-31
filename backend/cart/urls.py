@@ -15,21 +15,25 @@ class WishlistAlias(views.WishlistView):
     pass
 
 
+# Wishlist Add Alias
 @extend_schema_view(post=extend_schema(operation_id="v1_cart_wishlist_add"))
 class WishlistAddAlias(views.WishlistItemsView):
     pass
 
 
+# Wishlist Delete Alias
 @extend_schema_view(delete=extend_schema(operation_id="v1_cart_wishlist_delete"))
 class WishlistDeleteAlias(views.WishlistItemDetailView):
     pass
 
 
+# Wishlist Move Alias
 @extend_schema_view(post=extend_schema(operation_id="v1_cart_wishlist_move"))
 class WishlistMoveAlias(views.WishlistMoveToCartView):
     pass
 
 
+# Cart URL Routes
 urlpatterns = [
     path("merge/", CartMergeView.as_view(), name="cart-merge"),
     path("wishlist/", WishlistAlias.as_view()),

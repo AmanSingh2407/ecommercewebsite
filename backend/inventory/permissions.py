@@ -35,11 +35,13 @@ ACTION_PERMISSION_MAP: dict[str, tuple[str, ...]] = {
 DEFAULT_REQUIRED_PERMISSIONS: tuple[str, ...] = ("inventory.manage",)
 
 
+# Has Inventory Permission
 class HasInventoryPermission(BasePermission):
     """Enforce action-level RBAC permissions using existing authorization services."""
 
     message = "You do not have permission to perform this inventory operation."
 
+    # Permission Check
     def has_permission(self, request, view) -> bool:
         user = getattr(request, "user", None)
         if not user or not user.is_authenticated:

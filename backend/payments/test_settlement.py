@@ -25,6 +25,7 @@ from .models import Payment, PaymentAttempt, PaymentWebhookEvent
 from .services import PaymentError
 
 
+# Online Fixtures
 class OnlineFixtures(Fixtures):
     url = "/api/v1/payments/webhooks/razorpay/"
 
@@ -81,7 +82,30 @@ class OnlineFixtures(Fixtures):
         self.assertEqual(self.order.status_history.filter(new_status="CONFIRMED").count(), 1)
 
 
-class TrustedSettlementTests(OnlineFixtures, TransactionTestCase):
+# Postgres Flush Mixin
+class _PostgresFlushMixin:
+    """Allow TransactionTestCase teardown on PostgreSQL without weakening triggers."""
+
+    def _fixture_teardown(self):
+        if connection.vendor != "postgresql":
+            return super()._fixture_teardown()
+        with connection.cursor() as cur:
+            cur.execute("""
+                SELECT tablename FROM pg_tables
+                WHERE schemaname = 'public' AND tablename NOT LIKE 'django_%'
+            """)
+            tables = [row[0] for row in cur.fetchall()]
+            if tables:
+                cur.execute("SET session_replication_role = 'replica'")
+                try:
+                    joined = ", ".join(f'public."{t}"' for t in tables)
+                    cur.execute(f"TRUNCATE TABLE {joined} CASCADE")
+                finally:
+                    cur.execute("SET session_replication_role = 'origin'")
+
+
+# Trusted Settlement Tests
+class TrustedSettlementTests(_PostgresFlushMixin, OnlineFixtures, TransactionTestCase):
     def test_raw_bytes_signature_and_account(self):
         signature = hmac.new(self.secret.encode(), self.body(), hashlib.sha256).hexdigest()
         self.assertEqual(self.post(self.body() + b" ", signature=signature).status_code, 401)

@@ -42,6 +42,7 @@ from .pricing import (
 # INLINES
 # ============================================================================
 
+# Attribute Option Inline
 class AttributeOptionInline(admin.TabularInline):
     model = AttributeOption
     extra = 2
@@ -49,6 +50,7 @@ class AttributeOptionInline(admin.TabularInline):
     ordering = ["display_order", "label"]
 
 
+# Category Attribute Inline
 class CategoryAttributeInline(admin.TabularInline):
     model = CategoryAttribute
     extra = 1
@@ -64,6 +66,7 @@ class CategoryAttributeInline(admin.TabularInline):
     ordering = ["display_order"]
 
 
+# Product Variant Inline
 class ProductVariantInline(admin.TabularInline):
     model = ProductVariant
     extra = 0
@@ -72,6 +75,7 @@ class ProductVariantInline(admin.TabularInline):
     ordering = ["display_order", "sku"]
 
 
+# Product Price Inline
 class ProductPriceInline(admin.TabularInline):
     model = ProductPrice
     extra = 0
@@ -88,6 +92,7 @@ class ProductPriceInline(admin.TabularInline):
     ordering = ["currency", "-created_at"]
 
 
+# Product Image Inline
 class ProductImageInline(admin.TabularInline):
     """
     Allows managing product & variant gallery images directly within the Product admin form.
@@ -102,6 +107,7 @@ class ProductImageInline(admin.TabularInline):
 
 # CATEGORY ADMIN
 
+# Category Admin
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
     """
@@ -140,6 +146,7 @@ class CategoryAdmin(admin.ModelAdmin):
         ),
     ]
 
+    # Filter Queryset
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("parent")
 
@@ -225,12 +232,14 @@ class ProductAdmin(admin.ModelAdmin):
         ),
     ]
 
+    # Filter Queryset
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("category", "brand")
 
 
 # 4. PRODUCT IMAGE ADMIN
 
+# Product Image Admin
 @admin.register(ProductImage)
 class ProductImageAdmin(admin.ModelAdmin):
     """
@@ -261,6 +270,7 @@ class ProductImageAdmin(admin.ModelAdmin):
         ),
     ]
 
+    # Filter Queryset
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product", "variant")
 
@@ -279,6 +289,7 @@ class ProductImageAdmin(admin.ModelAdmin):
 # 5. ATTRIBUTE DEFINITION ADMIN
 # ============================================================================
 
+# Attribute Definition Admin
 @admin.register(AttributeDefinition)
 class AttributeDefinitionAdmin(admin.ModelAdmin):
     list_display = ["name", "code", "data_type", "unit", "is_active"]
@@ -294,6 +305,7 @@ class AttributeDefinitionAdmin(admin.ModelAdmin):
 # 6. ATTRIBUTE OPTION ADMIN
 # ============================================================================
 
+# Attribute Option Admin
 @admin.register(AttributeOption)
 class AttributeOptionAdmin(admin.ModelAdmin):
     list_display = ["label", "value", "attribute", "display_order", "is_active"]
@@ -308,6 +320,7 @@ class AttributeOptionAdmin(admin.ModelAdmin):
 # 7. CATEGORY ATTRIBUTE ADMIN
 # ============================================================================
 
+# Category Attribute Admin
 @admin.register(CategoryAttribute)
 class CategoryAttributeAdmin(admin.ModelAdmin):
     list_display = [
@@ -330,6 +343,7 @@ class CategoryAttributeAdmin(admin.ModelAdmin):
 # 8. PRODUCT VARIANT ADMIN
 # ============================================================================
 
+# Product Variant Admin
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
     list_display = ["sku", "product", "combination_key", "is_active", "display_order"]
@@ -343,6 +357,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
 # 9. TAX RATE ADMIN
 
 
+# Pricing Validation Admin Mixin
 class PricingValidationAdminMixin:
     """Convert concurrent ValidationError during Admin submit into clean error banners."""
 
@@ -357,6 +372,7 @@ class PricingValidationAdminMixin:
             return HttpResponseRedirect(request.get_full_path())
 
 
+# Tax Rate Admin
 @admin.register(TaxRate)
 class TaxRateAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
     """Administration interface for reusable dynamic tax rates."""
@@ -382,6 +398,7 @@ class TaxRateAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
 # 10. PRODUCT PRICE ADMIN
 
 
+# Product Price Admin
 @admin.register(ProductPrice)
 class ProductPriceAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
     """Administration interface for product-level and variant-level pricing."""
@@ -405,6 +422,7 @@ class ProductPriceAdmin(PricingValidationAdminMixin, admin.ModelAdmin):
     autocomplete_fields = ["product", "variant", "tax_rate"]
     readonly_fields = ["id", "display_final_price", "created_at", "updated_at"]
 
+    # Filter Queryset
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("product", "variant", "tax_rate")
 

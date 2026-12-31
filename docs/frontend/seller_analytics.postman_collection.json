@@ -1,0 +1,613 @@
+{
+  "info": {
+    "name": "SPA-3 Seller Analytics",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Dashboard with previous period",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/summary/?compare_previous=true&period=last_30_days",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "summary",
+            ""
+          ],
+          "query": [
+            {
+              "key": "compare_previous",
+              "value": "true"
+            },
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "period",
+              "value": "last_30_days"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_summary\nDashboard\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Confirmation sales, placement operations, live stock. Conversion unavailable without visitor tracking.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Daily sales by currency",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/sales/?date_from={{date_from}}&date_to={{date_to}}&interval=daily&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "sales",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "interval",
+              "value": "daily"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_sales\nSales Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Continuous confirmation-date buckets per currency. A selected currency also fills an empty range.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Weekly sales by currency",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/sales/?date_from={{date_from}}&date_to={{date_to}}&interval=weekly&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "sales",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "interval",
+              "value": "weekly"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_sales\nSales Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Continuous confirmation-date buckets per currency. A selected currency also fills an empty range.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Monthly sales by currency",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/sales/?date_from={{date_from}}&date_to={{date_to}}&interval=monthly&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "sales",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "interval",
+              "value": "monthly"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_sales\nSales Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Continuous confirmation-date buckets per currency. A selected currency also fills an empty range.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Yearly sales by currency",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/sales/?date_from={{date_from}}&date_to={{date_to}}&interval=yearly&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "sales",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "interval",
+              "value": "yearly"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_sales\nSales Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Continuous confirmation-date buckets per currency. A selected currency also fills an empty range.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Operational order statuses",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/orders/?period=this_month",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "orders",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "period",
+              "value": "this_month"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_orders\nOrder Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Current status of suborders created in range. Rates use all suborders. Durations omit missing timestamps.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Customer growth",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/customers/?compare_previous=true&date_from={{date_from}}&date_to={{date_to}}&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "customers",
+            ""
+          ],
+          "query": [
+            {
+              "key": "compare_previous",
+              "value": "true"
+            },
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_customers\nCustomer Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. First-ever seller purchase defines new buyers. Repeat requires two purchases within the period.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Top products by quantity, first page",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/top-products/?ordering=-quantity_sold&page=1&page_size=20&period=this_month",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "top-products",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "group_by",
+              "value": "{{group_by}}",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "-quantity_sold"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "period",
+              "value": "this_month"
+            },
+            {
+              "key": "product_id",
+              "value": "{{product_id}}",
+              "disabled": true
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_top_products\nProduct Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Confirmed sales by product or seller offer. One-based pages of 20, maximum 50. Gross ranked within currency.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller offer revenue by currency",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/top-products/?currency={{currency}}&date_from={{date_from}}&date_to={{date_to}}&group_by=variant&ordering=-gross_sales&page=1&page_size=20&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "top-products",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}"
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "group_by",
+              "value": "variant"
+            },
+            {
+              "key": "ordering",
+              "value": "-gross_sales"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "product_id",
+              "value": "{{product_id}}",
+              "disabled": true
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_top_products\nProduct Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Confirmed sales by product or seller offer. One-based pages of 20, maximum 50. Gross ranked within currency.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Return activity and cohort rates",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/returns/?date_from={{date_from}}&date_to={{date_to}}&period=custom",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "returns",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}"
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}"
+            },
+            {
+              "key": "period",
+              "value": "custom"
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_returns\nReturn Analytics\nJWT, current OWNER of an ACTIVE vendor. Requires public catalog, cart, checkout and orders gates. Asia/Kolkata, maximum 366 days. Example: ?period=custom&date_from=2026-06-01&date_to=2026-06-30. Amounts are grouped by currency and never indicate settlement. Requires MARKETPLACE_RETURNS_ENABLED. Activity by request, inspection and refund processing time. Cohort by confirmation date.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Live warehouse stock",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/analytics/inventory/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "analytics",
+            "inventory",
+            ""
+          ],
+          "query": [
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "vendor_analytics_inventory\nInventory Analytics\nJWT, current OWNER of an ACTIVE vendor. Current effective inventory for tracked seller offers. Uses existing inventory read access.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "currency",
+      "value": ""
+    },
+    {
+      "key": "date_from",
+      "value": ""
+    },
+    {
+      "key": "date_to",
+      "value": ""
+    },
+    {
+      "key": "group_by",
+      "value": ""
+    },
+    {
+      "key": "product_id",
+      "value": ""
+    },
+    {
+      "key": "warehouse_id",
+      "value": ""
+    }
+  ]
+}

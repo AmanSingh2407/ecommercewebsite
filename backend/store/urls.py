@@ -7,6 +7,7 @@ from .views import (
 
 app_name = "store"
 
+# Store URL Routes
 urlpatterns = [
     # Store Identity & Branding
     path("profile/", StoreProfileView.as_view(), name="store-profile"),

@@ -5,6 +5,7 @@ from cart.serializers import StrictInputSerializer
 from .models import Order, OrderAddress, OrderItem, OrderStatusHistory
 
 
+# Text Field
 class TextField(serializers.CharField):
     def to_internal_value(self, data):
         if not isinstance(data, str):
@@ -12,12 +13,14 @@ class TextField(serializers.CharField):
         return super().to_internal_value(data)
 
 
+# Reconfirmation Serializer
 class ReconfirmationSerializer(serializers.Serializer):
     code = serializers.ChoiceField(choices=["checkout_reconfirmation_required"])
     detail = serializers.CharField()
     requires_reconfirmation = serializers.BooleanField()
 
 
+# Place Order Serializer
 class PlaceOrderSerializer(StrictInputSerializer):
     quotation_token = TextField(required=False, max_length=256, trim_whitespace=False,
                                 help_text="Required for new ONLINE orders. COD without a token has no reconfirmation.")
@@ -30,10 +33,12 @@ class PlaceOrderSerializer(StrictInputSerializer):
     idempotency_key = TextField(max_length=128, help_text="Reuse only for retries of this submission.")
 
 
+# Cancel Order Serializer
 class CancelOrderSerializer(StrictInputSerializer):
     reason = TextField(max_length=500)
 
 
+# Order Query Serializer
 class OrderQuerySerializer(StrictInputSerializer):
     status = serializers.ChoiceField(choices=Order.Status.choices, required=False)
     payment_status = serializers.ChoiceField(choices=Order.PaymentStatus.choices, required=False)
@@ -47,12 +52,14 @@ class OrderQuerySerializer(StrictInputSerializer):
     page = serializers.IntegerField(min_value=1, required=False)
     page_size = serializers.IntegerField(min_value=1, max_value=100, required=False)
 
+    # Input Validation
     def validate(self, attrs):
         if "date_from" in attrs and "date_to" in attrs and attrs["date_from"] > attrs["date_to"]:
             raise serializers.ValidationError({"date_to": "End date precedes start date."})
         return attrs
 
 
+# Order List Serializer
 class OrderListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
@@ -61,6 +68,7 @@ class OrderListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Order Financial Serializer
 class OrderFinancialSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
@@ -69,6 +77,7 @@ class OrderFinancialSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Order Item Snapshot Serializer
 class OrderItemSnapshotSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
@@ -79,6 +88,7 @@ class OrderItemSnapshotSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Order Address Snapshot Serializer
 class OrderAddressSnapshotSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderAddress
@@ -95,6 +105,7 @@ class OrderAddressSnapshotSerializer(serializers.ModelSerializer):
         return shipping
 
 
+# Order Detail Serializer
 class OrderDetailSerializer(OrderListSerializer):
     items = OrderItemSnapshotSerializer(many=True, read_only=True)
     financials = OrderFinancialSerializer(source="*", read_only=True)
@@ -109,6 +120,7 @@ class OrderDetailSerializer(OrderListSerializer):
         )
         read_only_fields = fields
 
+# Order History Serializer
 class OrderHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderStatusHistory
@@ -116,18 +128,21 @@ class OrderHistorySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Order Error Serializer
 class OrderErrorSerializer(serializers.Serializer):
     error_code = serializers.CharField()
     detail = serializers.CharField()
     errors = serializers.JSONField(required=False)
 
 
+# Admin Order Query Serializer
 class AdminOrderQuerySerializer(OrderQuerySerializer):
     customer_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
     customer_email = serializers.EmailField(required=False, help_text="Exact purchase-time email.")
     payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices, required=False)
 
 
+# Admin Order List Serializer
 class AdminOrderListSerializer(OrderListSerializer):
     customer_id = serializers.IntegerField(read_only=True)
 
@@ -136,6 +151,7 @@ class AdminOrderListSerializer(OrderListSerializer):
         read_only_fields = fields
 
 
+# Admin Order Detail Serializer
 class AdminOrderDetailSerializer(OrderDetailSerializer):
     customer_id = serializers.IntegerField(read_only=True)
 
@@ -146,6 +162,7 @@ class AdminOrderDetailSerializer(OrderDetailSerializer):
         read_only_fields = fields
 
 
+# Admin Order History Serializer
 class AdminOrderHistorySerializer(OrderHistorySerializer):
     changed_by_id = serializers.IntegerField(read_only=True, allow_null=True)
 
@@ -154,5 +171,6 @@ class AdminOrderHistorySerializer(OrderHistorySerializer):
         read_only_fields = fields
 
 
+# Order Action Serializer
 class OrderActionSerializer(StrictInputSerializer):
     """Lifecycle commands accept no field overrides."""

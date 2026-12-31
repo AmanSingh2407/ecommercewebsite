@@ -1,6 +1,7 @@
 from django.apps import AppConfig
 
 
+# Shipping Config
 class ShippingConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "shipping"

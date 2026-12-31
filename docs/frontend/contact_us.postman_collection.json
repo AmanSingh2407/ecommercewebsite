@@ -1,0 +1,235 @@
+{
+  "info": {
+    "name": "MindManthan — Contact Us & Admin Inquiries (FE-1D)",
+    "description": "Public Contact Us submission (1 op) and unaffiliated RBAC Admin Inquiry Management APIs (4 ops). External email delivery remains disabled until provider approval.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "message_id",
+      "value": "00000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "item": [
+    {
+      "name": "Submit Contact Inquiry (Public)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"full_name\": \"Rohan Mehta\",\n  \"email\": \"rohan@example.com\",\n  \"phone\": \"+91 98765-43210\",\n  \"subject\": \"Bulk order inquiry\",\n  \"message\": \"Hello, I would like to inquire about wholesale availability.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/contact/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "contact",
+            ""
+          ]
+        },
+        "description": "Public or authenticated inquiry submission. Protected by rate throttling, honeypot check, 10-minute duplicate detection, header-injection checks, and HTML markup rejection."
+      }
+    },
+    {
+      "name": "List Contact Messages (Admin)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/contact-messages/?page=1&page_size=20&ordering=-created_at",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "contact-messages",
+            ""
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "NEW",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "2026-12-01",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "2026-12-30",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "-created_at"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "description": "Requires unaffiliated non-superuser admin JWT with `content.contact.view`."
+      }
+    },
+    {
+      "name": "Get Contact Message Stats (Admin)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/contact-messages/stats/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "contact-messages",
+            "stats",
+            ""
+          ],
+          "query": [
+            {
+              "key": "date_from",
+              "value": "2026-12-01",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "2026-12-30",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Requires unaffiliated non-superuser admin JWT with `content.contact.view`."
+      }
+    },
+    {
+      "name": "Get Contact Message Detail (Admin)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/contact-messages/{{message_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "contact-messages",
+            "{{message_id}}",
+            ""
+          ]
+        },
+        "description": "Full inquiry details and immutable status history. Requires `content.contact.view`."
+      }
+    },
+    {
+      "name": "Update Contact Message Status (Admin)",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"note\": \"Assigned to onboarding team.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/contact-messages/{{message_id}}/status/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "contact-messages",
+            "{{message_id}}",
+            "status",
+            ""
+          ]
+        },
+        "description": "Update inquiry status and append immutable audit history. Requires `content.contact.manage`. `CLOSED` is terminal."
+      }
+    }
+  ]
+}

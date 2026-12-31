@@ -1,0 +1,163 @@
+{
+  "info": {
+    "name": "MindManthan Public — Offers & Coupons (FE-1C)",
+    "description": "Public offer discovery and customer coupon preview APIs (3 ops). All endpoints remain feature-gated (404 when marketplace promotions flags are false). Checkout coupon application remains disabled pending INV-P05a.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "coupon_code",
+      "value": "PLAT10"
+    }
+  ],
+  "item": [
+    {
+      "name": "List Public Offers",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/promotions/marketplace/offers/?page=1&page_size=20&ordering=-starts_at",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "promotions",
+            "marketplace",
+            "offers",
+            ""
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "scope",
+              "value": "PLATFORM",
+              "disabled": true
+            },
+            {
+              "key": "vendor_id",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "vendor_slug",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "category_id",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "product_id",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "discount_type",
+              "value": "PERCENTAGE",
+              "disabled": true
+            },
+            {
+              "key": "currency",
+              "value": "INR",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "-starts_at"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "description": "Public read-only listing of active, published, non-expired, non-private platform and active-vendor offers. Discovery only (`discovery_only=true`, `checkout_application_enabled=false`)."
+      }
+    },
+    {
+      "name": "Get Public Offer Detail",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/promotions/marketplace/offers/{{coupon_code}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "promotions",
+            "marketplace",
+            "offers",
+            "{{coupon_code}}",
+            ""
+          ]
+        },
+        "description": "Public offer details by normalized coupon code (case-insensitive). Missing, private, inactive, scheduled, expired, suspended-vendor, customer-specific, policy-unresolved, and exhausted coupons all return masked `404 offer_not_found`."
+      }
+    },
+    {
+      "name": "Preview Coupon Against Cart",
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"coupon_code\": \"{{coupon_code}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/promotions/marketplace/preview/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "promotions",
+            "marketplace",
+            "preview",
+            ""
+          ]
+        },
+        "description": "Authenticated read-only coupon preview against the customer's marketplace cart. Zero redemption/stock/order/payment writes. Always returns `tax_policy_resolved=false` and `checkout_application_enabled=false` (INV-P05a)."
+      }
+    }
+  ]
+}

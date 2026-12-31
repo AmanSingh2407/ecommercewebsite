@@ -1,5 +1,6 @@
 import uuid
 from decimal import Decimal
+from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -37,6 +38,7 @@ SUPPORTED_ISO_4217_CURRENCIES = frozenset({
 })
 
 
+# Validate Iso 4217 Currency
 def validate_iso_4217_currency(value: str) -> str:
     """Validates a 3-letter ISO 4217 currency code supported at 2-decimal precision."""
     if not isinstance(value, str):
@@ -55,6 +57,7 @@ def validate_iso_4217_currency(value: str) -> str:
     return normalized
 
 
+# Validate Finite Decimal
 def _validate_finite_decimal(value, field_name: str) -> None:
     """Rejects non-Decimal, NaN, Infinity, or negative decimal values."""
     if value is None:
@@ -65,6 +68,7 @@ def _validate_finite_decimal(value, field_name: str) -> None:
         raise ValidationError({field_name: f"'{field_name}' cannot be negative."})
 
 
+# Generate Unique Slug
 def generate_unique_slug(instance, source_text: str, slug_field_name: str = "slug") -> str:
     """
     Generates a URL-safe, unique slug from source_text.
@@ -94,6 +98,7 @@ def generate_unique_slug(instance, source_text: str, slug_field_name: str = "slu
 
 # CATEGORY MODEL
 
+# Product Category Taxonomy
 class Category(BaseModel):
     """
     Universal Category model supporting unlimited nested subcategory hierarchies.
@@ -162,6 +167,7 @@ class Category(BaseModel):
             GinIndex(OpClass(Upper("name"), name="gin_trgm_ops"), name="cat_name_upper_trgm_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         """
         Validates normalized slug and nested hierarchy rules:
@@ -193,6 +199,7 @@ class Category(BaseModel):
                     visited.add(current_ancestor.pk)
                     current_ancestor = current_ancestor.parent
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
@@ -221,6 +228,7 @@ class Category(BaseModel):
 
 # BRAND MODEL
 
+# Product Brand Catalog
 class Brand(BaseModel):
     """
     Universal Brand / Manufacturer model.
@@ -270,11 +278,13 @@ class Brand(BaseModel):
             GinIndex(OpClass(Upper("name"), name="gin_trgm_ops"), name="brand_name_upper_trgm_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.slug:
             self.slug = self.slug.strip().lower()
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
@@ -289,6 +299,7 @@ class Brand(BaseModel):
 
 # ATTRIBUTE DEFINITION MODEL (MASTER ATTRIBUTE REGISTRY)
 
+# Attribute Definition
 class AttributeDefinition(BaseModel):
     """
     Master registry of all dynamic specifications and attributes across all verticals.
@@ -355,6 +366,7 @@ class AttributeDefinition(BaseModel):
             models.Index(fields=["is_active", "data_type"], name="attr_active_type_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.code:
@@ -364,6 +376,7 @@ class AttributeDefinition(BaseModel):
                 {"data_type": f"Unsupported attribute data_type '{self.data_type}'."}
             )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if not self.code and self.name:
             self.code = slugify(self.name).replace("-", "_")
@@ -377,9 +390,9 @@ class AttributeDefinition(BaseModel):
         return f"{self.name}{unit_str} [{self.code}]"
 
 
-
 # ATTRIBUTE OPTION MODEL
 
+# Attribute Option
 class AttributeOption(BaseModel):
     """
     Standard predefined choices for Select and MultiSelect attributes
@@ -428,11 +441,13 @@ class AttributeOption(BaseModel):
             models.Index(fields=["attribute", "is_active", "display_order"], name="opt_attr_act_order_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.value:
             self.value = self.value.strip().lower().replace("-", "_")
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if self.value:
             self.value = self.value.strip().lower().replace("-", "_")
@@ -445,9 +460,9 @@ class AttributeOption(BaseModel):
         return f"{self.attribute.name}: {self.label} ({self.value})"
 
 
-
 # CATEGORY ATTRIBUTE MODEL (CATEGORY-ATTRIBUTE MAPPING)
 
+# Category Attribute
 class CategoryAttribute(BaseModel):
     """
     Maps dynamic attributes to specific categories with configuration flags.
@@ -523,6 +538,7 @@ class CategoryAttribute(BaseModel):
 
 # PRODUCT MODEL
 
+# Shared Master Product Entity
 class Product(BaseModel):
     """
     Universal Product entity designed for any retail vertical (Fashion, Grocery,
@@ -628,6 +644,7 @@ class Product(BaseModel):
             GinIndex(OpClass(Upper("short_description"), name="gin_trgm_ops"), name="prod_sdesc_upper_trgm_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.slug:
@@ -637,6 +654,7 @@ class Product(BaseModel):
         if self.attributes is not None and not isinstance(self.attributes, dict):
             raise ValidationError({"attributes": "Product attributes must be a valid JSON object (dictionary)."})
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = generate_unique_slug(self, self.name)
@@ -649,7 +667,6 @@ class Product(BaseModel):
 
     def __str__(self):
         return f"{self.name} ({self.sku})"
-
 
 
 # PRODUCT VARIANT MODEL
@@ -672,6 +689,7 @@ def compute_canonical_combination_key(attributes: dict) -> str:
     return "|".join(sorted_pairs)
 
 
+# Master Product Variant Entity
 class ProductVariant(BaseModel):
     """
     Purchasable product combination (e.g., T-Shirt Black + M, Smartphone 8GB + 256GB Black).
@@ -734,6 +752,7 @@ class ProductVariant(BaseModel):
             GinIndex(fields=["attributes"], opclasses=["jsonb_path_ops"], name="prod_var_attrs_gin_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.sku:
@@ -742,6 +761,7 @@ class ProductVariant(BaseModel):
             raise ValidationError({"attributes": "Variant attributes must be a valid JSON dictionary."})
         self.combination_key = compute_canonical_combination_key(self.attributes or {})
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if self.sku:
             self.sku = self.sku.strip().upper()
@@ -753,9 +773,9 @@ class ProductVariant(BaseModel):
         return f"{self.product.name} - {self.sku} ({self.combination_key or 'default'})"
 
 
-
 # PRODUCT IMAGE MODEL
 
+# Product Image
 class ProductImage(BaseModel):
     """
     Product and variant gallery image supporting at most one product-level
@@ -817,6 +837,7 @@ class ProductImage(BaseModel):
             models.Index(fields=["product", "display_order"], name="prod_img_order_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.product_id and self.variant_id:
@@ -834,6 +855,7 @@ class ProductImage(BaseModel):
                     {"variant": f"Variant '{variant_sku}' does not belong to product '{self.product_id}'."}
                 )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         """
         Atomically saves a ProductImage with parent row locking along the canonical
@@ -909,6 +931,7 @@ class ProductImage(BaseModel):
 # ============================================================================
 
 
+# GST / Tax Rate Reference Table
 class TaxRate(BaseModel):
     """
     Reusable tax rate configuration inside Catalog (e.g. Zero Rated, GST 5%, GST 18%).
@@ -965,6 +988,7 @@ class TaxRate(BaseModel):
             models.Index(fields=["is_active", "rate_percentage"], name="cat_tax_active_rate_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.name is not None:
@@ -998,6 +1022,7 @@ class TaxRate(BaseModel):
 
             validate_active_prices_for_tax_or_store_change(tax_rate=self, lock=False)
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             from catalog.pricing import (
@@ -1017,6 +1042,18 @@ class TaxRate(BaseModel):
                     .order_by("pk")
                     .values_list("pk", flat=True)
                 )
+                list(
+                    VendorOfferPrice.objects.select_for_update(of=("self",))
+                    .filter(tax_rate_id=self.pk, is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+                list(
+                    VendorOfferBulkPriceTier.objects.select_for_update(of=("self",))
+                    .filter(offer_price__tax_rate_id=self.pk, offer_price__is_active=True, is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
             self.full_clean()
             super().save(*args, **kwargs)
 
@@ -1029,6 +1066,7 @@ class TaxRate(BaseModel):
 # ============================================================================
 
 
+# Currency-Scoped Product Pricing
 class ProductPrice(BaseModel):
     """
     Simplified product-level (variant=NULL) and variant-level pricing stored in Catalog.
@@ -1130,6 +1168,7 @@ class ProductPrice(BaseModel):
             ),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
 
@@ -1214,6 +1253,7 @@ class ProductPrice(BaseModel):
                 field_name="selling_price",
             )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             from catalog.pricing import acquire_store_config_lock, acquire_tax_rate_lock
@@ -1241,3 +1281,365 @@ class ProductPrice(BaseModel):
     def __str__(self):
         target = self.variant.sku if self.variant_id else self.product.sku
         return f"{target} [{self.currency} {self.selling_price} / MRP {self.mrp}]"
+
+
+# Offer Review Status
+class OfferReviewStatus(models.TextChoices):
+    DRAFT = "DRAFT"
+    PENDING_REVIEW = "PENDING_REVIEW"
+    WITHDRAWN = "WITHDRAWN"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+# Vendor Offer Query Set
+class VendorOfferQuerySet(models.QuerySet):
+    def with_review_status(self):
+        """One query for a whole page. No submission means a private draft."""
+        latest = VendorOfferReview.objects.filter(offer_id=models.OuterRef("pk")).order_by("-revision")
+        return self.annotate(review_status=models.functions.Coalesce(
+            models.Subquery(latest.values("status")[:1]),
+            Value(OfferReviewStatus.DRAFT, output_field=models.CharField()),
+        ))
+
+
+# Immutable Vendor Offer Identity Linked to Master Product
+class VendorOffer(BaseModel):
+    """Permanent seller identity for a shared catalog target. No publication implied."""
+
+    vendor = models.ForeignKey("vendors.Vendor", models.PROTECT, related_name="offers", db_index=False)
+    product = models.ForeignKey(Product, models.PROTECT, related_name="vendor_offers")
+    variant = models.ForeignKey(ProductVariant, models.PROTECT, related_name="vendor_offers",
+                                null=True, blank=True)
+    seller_sku = models.CharField(max_length=100)
+    objects = VendorOfferQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["vendor", "seller_sku"], name="offer_vendor_sku_uniq"),
+            models.CheckConstraint(
+                condition=Q(seller_sku=Upper(Trim("seller_sku")), seller_sku__regex=r"\S")
+                & ~Q(seller_sku__regex=r"^\s|\s$"),
+                name="offer_sku_canonical",
+            ),
+        ]
+
+    # Field Validation
+    def clean_fields(self, exclude=None):
+        if isinstance(self.seller_sku, str):
+            self.seller_sku = self.seller_sku.strip().upper()
+        super().clean_fields(exclude=exclude)
+
+    # Save Enforcement
+    def save(self, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Offer identity is immutable.")
+        self.clean_fields(exclude={"vendor", "product", "variant"})
+        kwargs["force_insert"] = True
+        super().save(**kwargs)
+
+
+# Append-Only Offer Moderation Review
+class VendorOfferReview(BaseModel):
+    """One submission, finalized at most once. Ownership comes solely from the offer."""
+
+    offer = models.ForeignKey(VendorOffer, models.PROTECT, related_name="reviews", db_index=False)
+    revision = models.IntegerField()
+    status = models.CharField(max_length=14, choices=OfferReviewStatus.choices,
+                              default=OfferReviewStatus.PENDING_REVIEW)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+")
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+",
+                                    null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.CharField(max_length=255, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["offer", "revision"], name="offer_review_revision_uniq"),
+            models.UniqueConstraint(fields=["offer"], condition=Q(status="PENDING_REVIEW"),
+                                    name="offer_one_pending"),
+            models.CheckConstraint(condition=Q(revision__gt=0), name="offer_review_revision_pos"),
+            models.CheckConstraint(
+                condition=(
+                    Q(status__in=["PENDING_REVIEW", "WITHDRAWN"], reviewed_by__isnull=True, reviewed_at__isnull=True,
+                      rejection_reason__isnull=True)
+                    | (
+                        Q(reviewed_by__isnull=False, reviewed_at__isnull=False, reviewed_at__gte=F("submitted_at"))
+                        & ~Q(reviewed_by=F("submitted_by"))
+                        & (Q(status="APPROVED", rejection_reason__isnull=True)
+                           | Q(status="REJECTED", rejection_reason__isnull=False, rejection_reason__regex=r"\S"))
+                    )
+                ),
+                name="offer_review_metadata",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["submitted_at", "id"], condition=Q(status="PENDING_REVIEW"),
+                         name="offer_pending_queue"),
+        ]
+
+
+# Vendor Offer Event
+class VendorOfferEvent(BaseModel):
+    """Append-only operational history, separate from the review decision."""
+
+    class Action(models.TextChoices):
+        WITHDRAW = "WITHDRAW"
+        DEACTIVATE = "DEACTIVATE"
+        REACTIVATE = "REACTIVATE"
+        SUSPEND = "SUSPEND"
+        LIFT = "LIFT"
+
+    offer = models.ForeignKey(VendorOffer, models.PROTECT, related_name="events", db_index=False)
+    sequence = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=10, choices=Action.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+")
+    withdrawal = models.OneToOneField(VendorOfferReview, models.PROTECT, null=True, blank=True,
+                                      related_name="withdrawal_event")
+    reason = models.CharField(max_length=255, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["offer", "sequence"], name="offer_event_sequence"),
+            models.CheckConstraint(
+                condition=Q(action="WITHDRAW", withdrawal__isnull=False)
+                | Q(action__in=["DEACTIVATE", "REACTIVATE", "SUSPEND", "LIFT"], withdrawal__isnull=True),
+                name="offer_event_action",
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__isnull=True)
+                | (Q(reason=Trim("reason")) & Q(reason__regex=r"\S")),
+                name="offer_event_reason_format",
+            ),
+        ]
+
+    # Save Enforcement
+    def save(self, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Offer events are immutable.")
+        super().save(**kwargs)
+
+    # Delete Enforcement
+    def delete(self, **kwargs):
+        raise ValidationError("Offer events are permanent.")
+
+
+# Vendor Offer Price
+class VendorOfferPrice(BaseModel):
+    """Seller-owned offer pricing keyed strictly by VendorOffer and currency.
+
+    Completely separate from legacy ProductPrice to avoid ambiguous price
+    ownership. At most one active price record may exist per (offer, currency).
+    """
+
+    offer = models.ForeignKey(VendorOffer, models.PROTECT, related_name="prices", db_index=False)
+    currency = models.CharField(max_length=3)
+    mrp = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    selling_price = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    tax_rate = models.ForeignKey(
+        TaxRate, models.PROTECT, related_name="offer_prices", null=True, blank=True,
+    )
+    is_tax_inclusive = models.BooleanField(null=True, blank=True, default=None)
+    effective_from = models.DateTimeField(null=True, blank=True)
+    effective_until = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(mrp__gte=Decimal("0.00")), name="offer_price_mrp_non_neg"),
+            models.CheckConstraint(condition=Q(selling_price__gte=Decimal("0.00")), name="offer_price_selling_non_neg"),
+            models.CheckConstraint(condition=Q(selling_price__lte=F("mrp")), name="offer_price_selling_lte_mrp"),
+            models.CheckConstraint(condition=Q(currency__regex=r"^[A-Z]{3}$"), name="offer_price_currency_iso3_upper"),
+            models.CheckConstraint(
+                condition=Q(effective_from__isnull=True)
+                | Q(effective_until__isnull=True)
+                | Q(effective_until__gt=F("effective_from")),
+                name="offer_price_effective_range",
+            ),
+            models.UniqueConstraint(
+                fields=["offer", "currency"],
+                condition=Q(is_active=True),
+                name="offer_price_uniq_active_curr",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["offer", "currency", "is_active"], name="offer_price_lookup_idx"),
+        ]
+
+    # Model Validation
+    def clean(self):
+        super().clean()
+        from catalog.pricing import (
+            get_store_pricing_settings,
+            validate_currency_for_store,
+            validate_price_within_mrp,
+        )
+
+        store_settings = get_store_pricing_settings()
+        if not self.currency or not str(self.currency).strip():
+            raise ValidationError({"currency": "Currency must be explicitly provided."})
+        self.currency = validate_currency_for_store(self.currency, store_settings=store_settings)
+        _validate_finite_decimal(self.mrp, "mrp")
+        _validate_finite_decimal(self.selling_price, "selling_price")
+
+        if (
+            self.mrp is not None
+            and self.selling_price is not None
+            and self.mrp.is_finite()
+            and self.selling_price.is_finite()
+            and self.selling_price > self.mrp
+        ):
+            raise ValidationError({"selling_price": "Selling price cannot exceed MRP."})
+
+        if self.effective_from is not None and timezone.is_naive(self.effective_from):
+            raise ValidationError({"effective_from": "effective_from must be timezone-aware."})
+        if self.effective_until is not None and timezone.is_naive(self.effective_until):
+            raise ValidationError({"effective_until": "effective_until must be timezone-aware."})
+        if (
+            self.effective_from is not None
+            and self.effective_until is not None
+            and self.effective_until <= self.effective_from
+        ):
+            raise ValidationError({"effective_until": "effective_until must be after effective_from."})
+
+        if not self._state.adding and self.pk:
+            prior = VendorOfferPrice.objects.filter(pk=self.pk).values("offer_id", "currency").first()
+            if prior is not None and (prior["offer_id"] != self.offer_id or prior["currency"] != self.currency):
+                raise ValidationError("Offer price ownership and currency are immutable.")
+
+        if self.tax_rate_id:
+            tax_active = (
+                self.tax_rate.is_active
+                if VendorOfferPrice.tax_rate.is_cached(self)
+                else TaxRate.objects.filter(pk=self.tax_rate_id).values_list("is_active", flat=True).first()
+            )
+            if tax_active is False:
+                is_new_assignment = self._state.adding
+                if not is_new_assignment and self.pk:
+                    prev_tax_id = (
+                        VendorOfferPrice.objects.filter(pk=self.pk)
+                        .values_list("tax_rate_id", flat=True)
+                        .first()
+                    )
+                    is_new_assignment = prev_tax_id != self.tax_rate_id
+                if is_new_assignment:
+                    raise ValidationError(
+                        {"tax_rate": "Inactive tax rates cannot be used for new offer price assignments."}
+                    )
+
+        if (
+            self.mrp is not None
+            and self.selling_price is not None
+            and self.mrp.is_finite()
+            and self.selling_price.is_finite()
+        ):
+            validate_price_within_mrp(
+                mrp=self.mrp,
+                selling_price=self.selling_price,
+                tax_rate=self.tax_rate if self.tax_rate_id else None,
+                is_tax_inclusive=self.is_tax_inclusive,
+                currency=self.currency,
+                store_settings=store_settings,
+                field_name="selling_price",
+            )
+
+    # Delete Enforcement
+    def delete(self, **kwargs):
+        raise ValidationError("Deactivate offer prices instead of deleting them.")
+
+
+# Vendor Offer Bulk Price Tier
+class VendorOfferBulkPriceTier(BaseModel):
+    """Quantity-based unit selling price tier attached to a VendorOfferPrice."""
+
+    offer_price = models.ForeignKey(
+        VendorOfferPrice, models.PROTECT, related_name="bulk_tiers", db_index=False,
+    )
+    min_quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    max_quantity = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    unit_selling_price = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["min_quantity", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(min_quantity__gte=1), name="offer_bulk_min_qty_pos"),
+            models.CheckConstraint(
+                condition=Q(max_quantity__isnull=True) | Q(max_quantity__gte=F("min_quantity")),
+                name="offer_bulk_qty_range",
+            ),
+            models.CheckConstraint(condition=Q(unit_selling_price__gte=Decimal("0.00")), name="offer_bulk_price_non_neg"),
+            models.UniqueConstraint(
+                fields=["offer_price", "min_quantity"],
+                condition=Q(is_active=True),
+                name="offer_bulk_uniq_active_min_qty",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["offer_price", "is_active", "min_quantity"], name="offer_bulk_lookup_idx"),
+        ]
+
+    # Model Validation
+    def clean(self):
+        super().clean()
+        if self.min_quantity is None or self.min_quantity < 1:
+            raise ValidationError({"min_quantity": "min_quantity must be at least 1."})
+        if self.max_quantity is not None and self.max_quantity < self.min_quantity:
+            raise ValidationError({"max_quantity": "max_quantity cannot be less than min_quantity."})
+        _validate_finite_decimal(self.unit_selling_price, "unit_selling_price")
+
+
+# Vendor Offer Price History
+class VendorOfferPriceHistory(BaseModel):
+    """Append-only snapshot history of vendor offer price and bulk-tier changes."""
+
+    class Action(models.TextChoices):
+        CREATED = "CREATED"
+        UPDATED = "UPDATED"
+        ACTIVATED = "ACTIVATED"
+        DEACTIVATED = "DEACTIVATED"
+        BULK_TIERS_UPDATED = "BULK_TIERS_UPDATED"
+
+    offer = models.ForeignKey(VendorOffer, models.PROTECT, related_name="price_history", db_index=False)
+    offer_price = models.ForeignKey(
+        VendorOfferPrice, models.PROTECT, related_name="history", null=True, blank=True,
+    )
+    sequence = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=20, choices=Action.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+")
+    currency = models.CharField(max_length=3)
+    mrp = models.DecimalField(max_digits=12, decimal_places=2)
+    selling_price = models.DecimalField(max_digits=12, decimal_places=2)
+    tax_rate = models.ForeignKey(TaxRate, models.PROTECT, related_name="+", null=True, blank=True)
+    is_tax_inclusive = models.BooleanField(null=True, blank=True)
+    effective_from = models.DateTimeField(null=True, blank=True)
+    effective_until = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField()
+    bulk_tiers_snapshot = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["offer", "sequence"], name="offer_price_history_seq_uniq"),
+            models.CheckConstraint(condition=Q(sequence__gte=1), name="offer_price_history_seq_pos"),
+        ]
+        indexes = [
+            models.Index(fields=["offer", "currency", "-sequence"], name="offer_price_hist_curr_idx"),
+        ]
+
+    # Save Enforcement
+    def save(self, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Offer price history is immutable.")
+        kwargs["force_insert"] = True
+        super().save(**kwargs)
+
+    # Delete Enforcement
+    def delete(self, **kwargs):
+        raise ValidationError("Offer price history is permanent.")

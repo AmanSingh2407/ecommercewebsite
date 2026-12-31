@@ -1,8 +1,9 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from .models import Role, Permission, RolePermission, UserRoleAssignment
+from .models import Role, Permission, UserRoleAssignment
 
 
+# Permission Serializer
 class PermissionSerializer(serializers.ModelSerializer):
     """
     Serializer for granular system permissions.
@@ -23,6 +24,7 @@ class PermissionSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
 
+# Role Serializer
 class RoleSerializer(serializers.ModelSerializer):
     """
     Serializer for system and custom roles.
@@ -57,6 +59,7 @@ class RoleSerializer(serializers.ModelSerializer):
         return value
 
 
+# Role Detail Serializer
 class RoleDetailSerializer(RoleSerializer):
     """
     Detailed Role Serializer including full nested list of granted permissions.
@@ -66,6 +69,7 @@ class RoleDetailSerializer(RoleSerializer):
     class Meta(RoleSerializer.Meta):
         fields = RoleSerializer.Meta.fields + ["permissions"]
 
+    # Endpoint Permissions
     @extend_schema_field(PermissionSerializer(many=True))
     def get_permissions(self, obj):
         permissions = Permission.objects.filter(
@@ -75,6 +79,7 @@ class RoleDetailSerializer(RoleSerializer):
         return PermissionSerializer(permissions, many=True).data
 
 
+# Role Permission Assign Serializer
 class RolePermissionAssignSerializer(serializers.Serializer):
     """
     Payload for bulk assigning permissions to a role.
@@ -86,6 +91,7 @@ class RolePermissionAssignSerializer(serializers.Serializer):
     )
 
 
+# User Role Assignment Serializer
 class UserRoleAssignmentSerializer(serializers.ModelSerializer):
     """
     Serializer for active and historical user role assignments.
@@ -124,6 +130,7 @@ class UserRoleAssignmentSerializer(serializers.ModelSerializer):
         ]
 
 
+# User Role Assign Input Serializer
 class UserRoleAssignInputSerializer(serializers.Serializer):
     """
     Input serializer for assigning a role to a user.
@@ -139,6 +146,7 @@ class UserRoleAssignInputSerializer(serializers.Serializer):
     )
 
 
+# My Effective Permissions Serializer
 class MyEffectivePermissionsSerializer(serializers.Serializer):
     """
     Response schema for current user's aggregated permissions and active roles.

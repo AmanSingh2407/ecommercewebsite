@@ -23,6 +23,7 @@ from django.utils import timezone
 from core.models import BaseModel, UUIDModel
 
 
+# Validate Strict Int
 def _validate_strict_int(value, field_name: str, *, min_value: int = 0) -> int:
     """Validates integer quantities strictly, rejecting booleans and below-minimum values."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -32,6 +33,7 @@ def _validate_strict_int(value, field_name: str, *, min_value: int = 0) -> int:
     return value
 
 
+# Get Field Values
 def _get_field_values(instance, attnames: tuple[str, ...]) -> dict:
     """
     Returns concrete field values from instance.__dict__ when loaded, fetching only
@@ -53,6 +55,7 @@ def _get_field_values(instance, attnames: tuple[str, ...]) -> dict:
     return result
 
 
+# Prepare Update Fields
 def _prepare_update_fields(instance, update_fields):
     """
     Normalizes update_fields lists, automatically includes 'updated_at' when using
@@ -86,6 +89,7 @@ def _prepare_update_fields(instance, update_fields):
 
 # 1. INVENTORY MODEL
 
+# Stock Balance Entity (Legacy or Offer+Warehouse Scoped)
 class Inventory(BaseModel):
     """
     Maintains on-hand and reserved physical stock for either a simple product
@@ -115,6 +119,24 @@ class Inventory(BaseModel):
         null=True,
         blank=True,
         help_text="Optional catalog ProductVariant. NULL indicates product-level inventory.",
+    )
+    offer = models.ForeignKey(
+        "catalog.VendorOffer",
+        on_delete=models.PROTECT,
+        related_name="inventories",
+        null=True,
+        blank=True,
+        db_index=False,
+        help_text="Optional marketplace VendorOffer. NULL indicates legacy single-vendor inventory.",
+    )
+    warehouse = models.ForeignKey(
+        "warehouses.Warehouse",
+        on_delete=models.PROTECT,
+        related_name="inventories",
+        null=True,
+        blank=True,
+        db_index=False,
+        help_text="Optional seller Warehouse. Must be set iff offer is set.",
     )
     quantity = models.PositiveIntegerField(
         default=0,
@@ -162,21 +184,32 @@ class Inventory(BaseModel):
                 condition=Q(low_stock_threshold__gte=0),
                 name="inv_threshold_non_negative",
             ),
-            # Enforces PostgreSQL uniqueness safely when variant is NULL (product-level inventory)
+            models.CheckConstraint(
+                condition=Q(offer__isnull=True, warehouse__isnull=True)
+                | Q(offer__isnull=False, warehouse__isnull=False),
+                name="inv_offer_warehouse_pair",
+            ),
+            # Enforces PostgreSQL uniqueness safely when variant is NULL (legacy product-level inventory)
             models.UniqueConstraint(
                 fields=["product"],
-                condition=Q(variant__isnull=True),
+                condition=Q(offer__isnull=True, variant__isnull=True),
                 name="inv_unique_product_level",
             ),
             models.UniqueConstraint(
                 fields=["variant"],
-                condition=Q(variant__isnull=False),
+                condition=Q(offer__isnull=True, variant__isnull=False),
                 name="inv_unique_variant_level",
+            ),
+            models.UniqueConstraint(
+                fields=["offer", "warehouse"],
+                condition=Q(offer__isnull=False),
+                name="inv_unique_offer_warehouse",
             ),
         ]
         indexes = [
             models.Index(fields=["product", "variant"], name="inv_product_variant_idx"),
             models.Index(fields=["is_active", "track_inventory"], name="inv_active_track_idx"),
+            models.Index(fields=["offer", "warehouse", "is_active"], name="inv_offer_wh_active_idx"),
         ]
 
     @property
@@ -230,6 +263,7 @@ class Inventory(BaseModel):
             return True
         return self.available_quantity >= requested_quantity
 
+    # Model Validation
     def clean(self):
         super().clean()
         updating = getattr(self, "_updating_fields", None)
@@ -238,6 +272,8 @@ class Inventory(BaseModel):
         needed_attrs = {
             "product_id",
             "variant_id",
+            "offer_id",
+            "warehouse_id",
             "quantity",
             "reserved_quantity",
             "low_stock_threshold",
@@ -251,8 +287,17 @@ class Inventory(BaseModel):
         threshold = vals.get("low_stock_threshold")
         p_id = vals.get("product_id")
         v_id = vals.get("variant_id")
+        o_id = vals.get("offer_id")
+        w_id = vals.get("warehouse_id")
         track_val = vals.get("track_inventory")
         active_val = vals.get("is_active")
+
+        # Enforce all-or-nothing marketplace scope: both offer and warehouse must be
+        # set for vendor-offer stock, or both NULL for legacy catalog stock.
+        if (o_id is None) != (w_id is None):
+            raise ValidationError(
+                {"offer": "offer and warehouse must both be set for marketplace inventory, or both be NULL for legacy inventory."}
+            )
 
         if "quantity" not in deferred and (updating is None or "quantity" in updating):
             _validate_strict_int(qty, "quantity", min_value=0)
@@ -296,12 +341,52 @@ class Inventory(BaseModel):
                         }
                     )
 
+            # Immutability check on existing rows: block reassignment and legacy <-> marketplace conversion.
+            if not self._state.adding and self.pk:
+                prior = Inventory.objects.filter(pk=self.pk).values(
+                    "product_id", "variant_id", "offer_id", "warehouse_id"
+                ).first()
+                if prior is not None and (
+                    prior["product_id"] != p_id
+                    or prior["variant_id"] != v_id
+                    or prior["offer_id"] != o_id
+                    or prior["warehouse_id"] != w_id
+                ):
+                    raise ValidationError("Inventory identity (product, variant, offer, warehouse) is permanent.")
+
+            # Validate offer/warehouse target and ownership parity for marketplace rows.
+            if o_id and w_id:
+                offer_model = self._meta.get_field("offer").related_model
+                wh_model = self._meta.get_field("warehouse").related_model
+                offer_row = offer_model.objects.filter(pk=o_id).values_list(
+                    "vendor_id", "product_id", "variant_id"
+                ).first()
+                wh_vendor_id = wh_model.objects.filter(pk=w_id).values_list("vendor_id", flat=True).first()
+                if offer_row is not None:
+                    o_vendor_id, o_product_id, o_variant_id = offer_row
+                    if o_product_id != p_id or o_variant_id != v_id:
+                        raise ValidationError(
+                            {"offer": "Inventory product and variant must match the selected VendorOffer."}
+                        )
+                    if wh_vendor_id is not None and o_vendor_id != wh_vendor_id:
+                        raise ValidationError(
+                            {"warehouse": "Warehouse and VendorOffer must belong to the same vendor."}
+                        )
+
             # Application-level duplicate inventory guard (authoritatively backed by DB UniqueConstraints)
-            if p_id:
+            if o_id and w_id:
+                dup_qs = Inventory.objects.filter(offer_id=o_id, warehouse_id=w_id)
+                if self.pk:
+                    dup_qs = dup_qs.exclude(pk=self.pk)
+                if dup_qs.exists():
+                    raise ValidationError(
+                        {"warehouse": "An inventory record already exists for this offer and warehouse."}
+                    )
+            elif p_id:
                 if v_id is None:
-                    dup_qs = Inventory.objects.filter(product_id=p_id, variant__isnull=True)
+                    dup_qs = Inventory.objects.filter(offer__isnull=True, product_id=p_id, variant__isnull=True)
                 else:
-                    dup_qs = Inventory.objects.filter(variant_id=v_id)
+                    dup_qs = Inventory.objects.filter(offer__isnull=True, variant_id=v_id)
                 if self.pk:
                     dup_qs = dup_qs.exclude(pk=self.pk)
                 if dup_qs.exists():
@@ -335,6 +420,7 @@ class Inventory(BaseModel):
                         }
                     )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
         fields_list, exclude, validate_unique = _prepare_update_fields(self, update_fields)
@@ -374,6 +460,7 @@ class Inventory(BaseModel):
 
 # 2. STOCK MOVEMENT MODEL (APPEND-ONLY AUDIT TRAIL)
 
+# Stock Movement Query Set
 class StockMovementQuerySet(models.QuerySet):
     """Enforces append-only immutability for StockMovement at the QuerySet layer."""
 
@@ -414,12 +501,14 @@ class StockMovementQuerySet(models.QuerySet):
             unique_fields=unique_fields,
         )
 
+    # Update Operation
     def update(self, **kwargs):
         raise ValidationError("StockMovement records are immutable and cannot be modified via QuerySet.update().")
 
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("StockMovement records are immutable and cannot be modified via bulk_update().")
 
+    # Delete Enforcement
     def delete(self, allow_admin_purge: bool = False):
         if not allow_admin_purge:
             raise ValidationError(
@@ -428,9 +517,11 @@ class StockMovementQuerySet(models.QuerySet):
         return super().delete()
 
 
+# Stock Movement Manager
 class StockMovementManager(models.Manager):
     """Manager wiring StockMovementQuerySet for immutability protection."""
 
+    # Filter Queryset
     def get_queryset(self):
         return StockMovementQuerySet(self.model, using=self._db)
 
@@ -456,6 +547,7 @@ class StockMovementManager(models.Manager):
         raise ValidationError("StockMovement records are immutable and cannot be modified via bulk_update().")
 
 
+# Append-Only Physical Stock Movement Ledger
 class StockMovement(UUIDModel):
     """
     Append-only audit trail recording every physical stock balance change.
@@ -599,6 +691,7 @@ class StockMovement(UUIDModel):
             models.Index(fields=["reference_type", "reference_id"], name="mov_reference_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         if not self._state.adding:
@@ -654,12 +747,14 @@ class StockMovement(UUIDModel):
         else:
             raise ValidationError({"movement_type": f"Unsupported movement_type '{self.movement_type}'."})
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         if not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields") is not None:
             raise ValidationError("StockMovement records are immutable and cannot be modified once created.")
         self.full_clean()
         super().save(*args, **kwargs)
 
+    # Delete Enforcement
     def delete(self, allow_admin_purge: bool = False, *args, **kwargs):
         if not allow_admin_purge:
             raise ValidationError(
@@ -676,6 +771,7 @@ class StockMovement(UUIDModel):
 
 # 3. STOCK RESERVATION MODEL
 
+# Temporary Checkout Stock Hold Record
 class StockReservation(BaseModel):
     """
     Temporarily reserves available inventory units during checkout / pending order flows.
@@ -753,6 +849,7 @@ class StockReservation(BaseModel):
             models.Index(fields=["reference_type", "reference_id"], name="res_reference_idx"),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         updating = getattr(self, "_updating_fields", None)
@@ -813,6 +910,7 @@ class StockReservation(BaseModel):
                         {"status": f"Terminal reservation status '{old_status}' cannot transition to '{new_status}'."}
                     )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         update_fields = kwargs.get("update_fields")
         fields_list, exclude, validate_unique = _prepare_update_fields(self, update_fields)
@@ -829,6 +927,7 @@ class StockReservation(BaseModel):
 
         super().save(*args, **kwargs)
 
+    # Delete Enforcement
     def delete(self, *args, **kwargs):
         raise ValidationError(
             "StockReservation records are audit-protected and cannot be deleted; release or expire them instead."

@@ -1,0 +1,26 @@
+# BCA-3 · Application & Legacy Architecture Retirement Decision Matrix
+
+> **Audit Only:** No Django app, model, migration, URL, or database table was removed or modified during BCA-3. Live read-only `ecom_db` counts verified on `2026-12-28`.
+
+## 1. Decision Matrix
+
+| Component | Current Responsibility | Live Evidence (`ecom_db` + Source) | Dependencies / Impact | Recommendation |
+| --- | --- | --- | --- | --- |
+| **`tenants`** (`Tenant`, `Domain`, `StoreSettings`) | Legacy white-label multi-tenant SaaS layer | `tenants_tenant=0`, `tenants_domain=0`, `tenants_storesettings=0`. `core/middleware.py:TenantMiddleware` is **unregistered** in `MIDDLEWARE`. `tenants/views.py:10-13` catches missing `accounts.models.Membership` (removed in `accounts.0002`). | Referenced by `config/settings.py:59,395` (`TenantStatusEnum`), `config/urls.py:116` (`/api/v1/tenants/`), `core/middleware.py:6`. | **`RETIRE_AFTER_APPROVAL`** (staged decommissioning migration + URL/middleware removal — see approval doc) |
+| **`store.StoreConfig`** | Platform-wide singleton config (`currency`, `timezone`, `vendor_mode`, `tax_configuration`) | `store_storeconfig=1`. Actively imported by `cart`, `catalog`, `checkout`, `shipping`. | Locks active `ProductPrice` / `VendorOfferPrice` rows inside `save()`. | **`RETAIN` (`REQUIRED_SHARED`)** |
+| **`store.StoreProfile`** | Legacy single-store public branding (`name`, `logo`, `favicon`) | `store_storeprofile=1`. Separate from `vendors.Vendor` multi-vendor storefront. | Exposed via `/api/v1/store/profile/` and `/api/v1/store/public/`. | **`RETAIN` (`LEGACY_COMPATIBILITY`)** — deprecate only if single-store mode is formally retired |
+| **Django Built-In Admin (`/admin/`)** | Internal model-level admin UI | `django.contrib.admin` installed; 7 active `admin.py` files (`accounts`, `authorization`, `cart`, `catalog`, `inventory`, `payments`, `store`), 12 stubs. Custom REST APIs hold `171` admin/RBAC/platform ops. | Direct model edits bypass custom service-layer audit/RBAC rules if exposed publicly. | **`RESTRICT`** (keep installed for internal ops, restrict `/admin/` behind VPN/IP allowlist or disable in public prod env) |
+| **Legacy Single-Store (`orders`, `cart`, `checkout`, `payments`, `catalog`, `inventory`, `shipping`)** | Existing `order_scope='LEGACY'` & non-offer endpoints | `orders_legacy=0`, `orders_marketplace=0` in dev `ecom_db`. Active in `schema.yml`, tests, and root Postman collection (`163` ops). | Shared models/services underpin marketplace flows (`Order`, `OrderItem`, `Inventory`, `Cart`, `Payment`, `Product`). | **`LEGACY_REQUIRED` / `REQUIRED_SHARED`** — do **not** remove |
+| **`core/security/private_storage.py`** | Legacy private KYC, bank & return evidence storage | `vendors/owner_services.py` still writes via `core.security.private_storage`. `orders/return_evidence_services.py` uses dual-mode reads. | Required until `M05`/`M06` + `M09` legacy migration are completed. | **`RETAIN` (`LEGACY_REQUIRED`)** |
+| **Placeholder Support Apps (`notifications`, `integrations`, `content`, `customers`, `reports`)** | Reserved future marketplace domains | `reports` has active seller analytics (`SPA-3`); other 4 are 58-line scaffolds (`0` models). | Protected for `SPA-13`, `SPA-14`, CMS, CRM. | **`RETAIN` (`REQUIRED_BUT_INCOMPLETE`)** |
+| **`brands/lam1.jpg` (`brands/`)** | Stray root folder holding 1 image | `SELECT count(*) FROM catalog_brand WHERE logo LIKE '%lam1%';` → **`0`**; `0` code/test/fixture references. | None technical; business ownership unconfirmed. | **`RETIRE_AFTER_APPROVAL`** |
+| **Root Postman Collections** (`Full_API`, `Auth`) | Pre-modular API collections | `Full_API` has **`163` unique ops** & `Auth` has **`18` unique Auth ops** NOT in the 22 modular Seller/Admin collections. | Sole Postman coverage for Customer Auth, Addresses, Cart, Wishlist, Catalog CRUD. | **`RETAIN`** until dedicated Customer/Catalog/Auth modular collections exist |
+| **`mv6e_local.py` & `mv7l_isolated.py`** | Historical isolated verification scripts | Referenced in removed `vendors/MV-1F.6E.md:83,93,107` and `docs/architecture/vendor_offer_lifecycle.md:16` (moved from `catalog/MV-1F.7B.1.md`); `mv7l_isolated.py:1` imports `mv6e_local`. | Moving breaks documented command paths & inter-script import. | **`RETAIN` in place** |
+
+## 2. Duplicate Implementation Prep (Target: `BCA-4` — NOT Modified in BCA-3)
+
+| Pattern | Existing Copies | Proposed `BCA-4` Shared Target | Compatibility Strategy |
+| --- | :---: | --- | --- |
+| `_Strict*InputSerializer` | **12** across 9 apps (`cart`, `catalog`, `checkout`, `inventory`, `orders`, `payments`, `promotions`, `shipping`, `vendors`) | `core/serializers.py:StrictInputSerializer` | Preserve identical `unexpected_fields` error payload & allowlist behavior |
+| `_media_error_response` & `_streaming_image_response` | **2** (`accounts/views.py:393,400`, `vendors/store_profile_views.py:39,46`) | `media_assets/http.py` | Zero change to status codes, headers, or JSON envelopes |
+| Error envelopes (`{"code": "UPPER"}` vs `{"error_code": "lower"}`) | Across Seller/Onboarding vs Marketplace modules | Document & freeze per-route envelope (no silent breaking change!) | Standardize only on **new** endpoints or versioned `v2` |

@@ -25,6 +25,7 @@ from catalog.serializers import (
 )
 
 
+# Build Thumbnail URL
 def _build_thumbnail_url(obj: dict, request) -> str | None:
     """Resolve storage URL for a prefetched thumbnail path without hitting the DB."""
     path = obj.get("thumbnail") if isinstance(obj, dict) else getattr(obj, "thumbnail", None)
@@ -36,6 +37,7 @@ def _build_thumbnail_url(obj: dict, request) -> str | None:
     return url
 
 
+# Strict Quantity Field
 class StrictQuantityField(serializers.IntegerField):
     """Integer quantity field rejecting booleans, floats, and values outside [1, max_limit]."""
 
@@ -60,6 +62,7 @@ class StrictQuantityField(serializers.IntegerField):
         return value
 
 
+# Strict Input Serializer
 class StrictInputSerializer(serializers.Serializer):
     """Base write serializer rejecting unknown or client-tampered request fields."""
 
@@ -81,6 +84,7 @@ class StrictInputSerializer(serializers.Serializer):
 # Write Serializers
 
 
+# Add To Cart Serializer
 @extend_schema_serializer(component_name="CartAddItemInput")
 class AddToCartSerializer(StrictInputSerializer):
     """Input payload for adding/merging an item into the customer's Cart."""
@@ -99,6 +103,7 @@ class AddToCartSerializer(StrictInputSerializer):
     )
 
 
+# Update Cart Item Serializer
 @extend_schema_serializer(component_name="CartUpdateItemQuantityInput")
 class UpdateCartItemSerializer(StrictInputSerializer):
     """Input payload for replacing a CartItem's quantity."""
@@ -109,6 +114,7 @@ class UpdateCartItemSerializer(StrictInputSerializer):
     )
 
 
+# Add To Wishlist Serializer
 @extend_schema_serializer(component_name="WishlistAddItemInput")
 class AddToWishlistSerializer(StrictInputSerializer):
     """Input payload for idempotently adding a product or variant to the Wishlist."""
@@ -122,6 +128,7 @@ class AddToWishlistSerializer(StrictInputSerializer):
     )
 
 
+# Move To Cart Serializer
 @extend_schema_serializer(component_name="WishlistMoveToCartInput")
 class MoveToCartSerializer(StrictInputSerializer):
     """Input payload for atomically transferring a WishlistItem into the Cart."""
@@ -142,6 +149,7 @@ class MoveToCartSerializer(StrictInputSerializer):
 # Read Serializers (Zero DB Queries)
 
 
+# Cart Product Summary Serializer
 @extend_schema_serializer(component_name="CartProductSummary")
 class CartProductSummarySerializer(serializers.Serializer):
     """Lightweight read-only Catalog Product projection for Cart and Wishlist items."""
@@ -152,6 +160,7 @@ class CartProductSummarySerializer(serializers.Serializer):
     sku = serializers.CharField(read_only=True)
 
 
+# Cart Variant Summary Serializer
 @extend_schema_serializer(component_name="CartVariantSummary")
 class CartVariantSummarySerializer(serializers.Serializer):
     """Lightweight read-only Catalog ProductVariant projection for Cart and Wishlist items."""
@@ -161,6 +170,7 @@ class CartVariantSummarySerializer(serializers.Serializer):
     attributes = serializers.DictField(read_only=True)
 
 
+# Cart Line Stock Serializer
 @extend_schema_serializer(component_name="CartLineStockSummary")
 class CartLineStockSerializer(serializers.Serializer):
     """Live stock status projection attached to each CartItem."""
@@ -171,6 +181,7 @@ class CartLineStockSerializer(serializers.Serializer):
     can_fulfill = serializers.BooleanField(read_only=True)
 
 
+# Wishlist Item Availability Serializer
 @extend_schema_serializer(component_name="WishlistItemAvailability")
 class WishlistItemAvailabilitySerializer(serializers.Serializer):
     """Live stock and catalog availability projection attached to each WishlistItem."""
@@ -182,6 +193,7 @@ class WishlistItemAvailabilitySerializer(serializers.Serializer):
     reason = serializers.CharField(read_only=True, allow_null=True)
 
 
+# Cart Item Read Serializer
 @extend_schema_serializer(component_name="CartItemRead")
 class CartItemReadSerializer(serializers.Serializer):
     """Read-only Cart line item with live unit pricing, line totals, and stock status."""
@@ -218,6 +230,7 @@ class CartItemReadSerializer(serializers.Serializer):
         return _build_thumbnail_url(obj, self.context.get("request"))
 
 
+# Cart Read Serializer
 @extend_schema_serializer(component_name="CartRead")
 class CartReadSerializer(serializers.Serializer):
     """Read-only persistent Cart summary with dynamic totals and item availability."""
@@ -237,6 +250,7 @@ class CartReadSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
 
 
+# Wishlist Item Read Serializer
 @extend_schema_serializer(component_name="WishlistItemRead")
 class WishlistItemReadSerializer(serializers.Serializer):
     """Read-only Wishlist item with live pricing/price range and availability info."""
@@ -257,6 +271,7 @@ class WishlistItemReadSerializer(serializers.Serializer):
         return _build_thumbnail_url(obj, self.context.get("request"))
 
 
+# Wishlist Read Serializer
 @extend_schema_serializer(component_name="WishlistRead")
 class WishlistReadSerializer(serializers.Serializer):
     """Read-only persistent Wishlist summary with live pricing and availability."""
@@ -269,6 +284,7 @@ class WishlistReadSerializer(serializers.Serializer):
     updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
 
 
+# Wishlist Add Response Serializer
 @extend_schema_serializer(component_name="WishlistAddResponse")
 class WishlistAddResponseSerializer(serializers.Serializer):
     """Idempotent add-to-wishlist response wrapper exposing created flag."""
@@ -278,6 +294,7 @@ class WishlistAddResponseSerializer(serializers.Serializer):
     wishlist = WishlistReadSerializer(read_only=True)
 
 
+# Move To Cart Response Serializer
 @extend_schema_serializer(component_name="WishlistMoveToCartResponse")
 class MoveToCartResponseSerializer(serializers.Serializer):
     """Response payload after atomically transferring a WishlistItem into the Cart."""
@@ -287,6 +304,7 @@ class MoveToCartResponseSerializer(serializers.Serializer):
     wishlist = WishlistReadSerializer(read_only=True)
 
 
+# Cart Error Response Serializer
 @extend_schema_serializer(component_name="CartErrorResponse")
 class CartErrorResponseSerializer(serializers.Serializer):
     """Structured error response payload for Cart and Wishlist API endpoints."""

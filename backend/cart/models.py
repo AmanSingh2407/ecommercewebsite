@@ -32,6 +32,7 @@ from django.db.models import Q
 from core.models import BaseModel
 
 
+# Validate Product Variant Ownership
 def _validate_product_variant_ownership(instance) -> None:
     """Validate that a non-null variant belongs to the specified product."""
     if not instance.product_id or not instance.variant_id:
@@ -64,6 +65,7 @@ def _validate_product_variant_ownership(instance) -> None:
         )
 
 
+# Normalize Update Fields
 def _normalize_update_fields(instance, update_fields) -> tuple[list[str] | None, set[str], bool]:
     """Normalize update_fields, preserving updated_at and accurate validation scope."""
     deferred_attnames = instance.get_deferred_fields()
@@ -90,6 +92,7 @@ def _normalize_update_fields(instance, update_fields) -> tuple[list[str] | None,
     return fields_list, exclude, should_validate_unique
 
 
+# Customer & Guest Shopping Cart
 class Cart(BaseModel):
     class Status(models.TextChoices):
         ACTIVE = "active"
@@ -129,6 +132,7 @@ class Cart(BaseModel):
         return f"Cart ({self.user_id})"
 
 
+# Cart Line Item (Legacy or VendorOffer)
 class CartItem(BaseModel):
     """Single product or variant line inside a customer's Cart.
 
@@ -163,6 +167,28 @@ class CartItem(BaseModel):
         validators=[MinValueValidator(1)],
         help_text="Quantity requested for this cart line (>= 1).",
     )
+    offer = models.ForeignKey(
+        "catalog.VendorOffer",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        db_index=False,
+        related_name="cart_items",
+        help_text="Optional marketplace VendorOffer. NULL denotes a legacy single-store cart line.",
+    )
+    added_unit_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Informational server-resolved final unit price captured on addition (never authoritative for checkout).",
+    )
+    added_currency = models.CharField(
+        max_length=3,
+        null=True,
+        blank=True,
+        help_text="ISO 4217 currency paired with added_unit_price.",
+    )
 
     class Meta:
         verbose_name = "Cart Item"
@@ -173,27 +199,62 @@ class CartItem(BaseModel):
                 condition=Q(quantity__gte=1),
                 name="cart_item_qty_positive",
             ),
+            models.CheckConstraint(
+                condition=Q(added_unit_price__isnull=True, added_currency__isnull=True)
+                | (
+                    Q(added_unit_price__isnull=False, added_currency__isnull=False)
+                    & Q(added_unit_price__gte=0)
+                    & Q(added_currency__regex=r"^[A-Z]{3}$")
+                ),
+                name="cart_item_ref_price_pair",
+            ),
             models.UniqueConstraint(
                 fields=["cart", "product"],
-                condition=Q(variant__isnull=True),
+                condition=Q(offer__isnull=True, variant__isnull=True),
                 name="cart_item_uniq_product",
             ),
             models.UniqueConstraint(
                 fields=["cart", "variant"],
-                condition=Q(variant__isnull=False),
+                condition=Q(offer__isnull=True, variant__isnull=False),
                 name="cart_item_uniq_variant",
+            ),
+            models.UniqueConstraint(
+                fields=["cart", "offer"],
+                condition=Q(offer__isnull=False),
+                name="cart_item_uniq_offer",
             ),
         ]
         indexes = [
             models.Index(fields=["cart", "created_at"], name="cart_item_cart_created_idx"),
+            models.Index(fields=["cart", "offer"], name="cart_item_offer_idx"),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
         if isinstance(self.quantity, bool) or not isinstance(self.quantity, int) or self.quantity < 1:
             raise ValidationError({"quantity": "Cart item quantity must be an integer >= 1."})
+        if (self.added_unit_price is None) != (self.added_currency is None):
+            raise ValidationError("added_unit_price and added_currency must both be set or both be NULL.")
         _validate_product_variant_ownership(self)
+        if not self._state.adding and self.pk:
+            prior = CartItem.objects.filter(pk=self.pk).values(
+                "cart_id", "product_id", "variant_id", "offer_id"
+            ).first()
+            if prior is not None and (
+                prior["cart_id"] != self.cart_id
+                or prior["product_id"] != self.product_id
+                or prior["variant_id"] != self.variant_id
+                or prior["offer_id"] != self.offer_id
+            ):
+                raise ValidationError("CartItem identity (cart, product, variant, offer) is permanent.")
+        if self.offer_id:
+            offer_model = self._meta.get_field("offer").related_model
+            offer_row = offer_model.objects.filter(pk=self.offer_id).values_list("product_id", "variant_id").first()
+            if offer_row is not None and offer_row != (self.product_id, self.variant_id):
+                raise ValidationError({"offer": "CartItem product and variant must match the selected VendorOffer."})
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         fields_list, exclude, validate_unique = _normalize_update_fields(
             self, kwargs.get("update_fields")
@@ -210,6 +271,7 @@ class CartItem(BaseModel):
         return f"CartItem ({target} x{self.quantity})"
 
 
+# Customer Wishlist
 class Wishlist(BaseModel):
     """Persistent wishlist scoped 1:1 to an authenticated customer."""
 
@@ -229,6 +291,7 @@ class Wishlist(BaseModel):
         return f"Wishlist ({self.user_id})"
 
 
+# Wishlist Entry
 class WishlistItem(BaseModel):
     """Single saved product or variant entry inside a customer's Wishlist.
 
@@ -258,6 +321,14 @@ class WishlistItem(BaseModel):
         related_name="wishlist_items",
         help_text="Optional product variant; NULL allows product-level wishlist saves.",
     )
+    preferred_offer = models.ForeignKey(
+        "catalog.VendorOffer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="wishlist_preferences",
+        help_text="Optional preferred VendorOffer matching this product/variant.",
+    )
 
     class Meta:
         verbose_name = "Wishlist Item"
@@ -279,10 +350,21 @@ class WishlistItem(BaseModel):
             models.Index(fields=["wishlist", "-created_at"], name="wish_item_list_created_idx"),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
         _validate_product_variant_ownership(self)
+        if self.preferred_offer_id:
+            offer_model = self._meta.get_field("preferred_offer").related_model
+            offer_row = offer_model.objects.filter(pk=self.preferred_offer_id).values_list(
+                "product_id", "variant_id"
+            ).first()
+            if offer_row is not None and offer_row != (self.product_id, self.variant_id):
+                raise ValidationError(
+                    {"preferred_offer": "preferred_offer must match the wishlist item's product and variant."}
+                )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         fields_list, exclude, validate_unique = _normalize_update_fields(
             self, kwargs.get("update_fields")

@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 # Views for Customer Management
 
 
+# Customers Index Endpoint
 @extend_schema(exclude=True)
 class CustomersIndexView(APIView):
     """
@@ -13,6 +14,7 @@ class CustomersIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "customers",

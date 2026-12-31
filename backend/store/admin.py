@@ -2,6 +2,7 @@ from django.contrib import admin
 from .models import StoreProfile, StoreConfig
 
 
+# Store Profile Admin
 @admin.register(StoreProfile)
 class StoreProfileAdmin(admin.ModelAdmin):
     """
@@ -36,6 +37,7 @@ class StoreProfileAdmin(admin.ModelAdmin):
         return super().has_add_permission(request)
 
 
+# Store Config Admin
 @admin.register(StoreConfig)
 class StoreConfigAdmin(admin.ModelAdmin):
     """

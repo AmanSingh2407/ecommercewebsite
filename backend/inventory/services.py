@@ -46,26 +46,32 @@ OUTBOUND_MOVEMENT_TYPES = frozenset(
 # Domain Exceptions
 
 
+# Inventory Error
 class InventoryError(ValidationError):
     """Base domain exception for inventory errors."""
 
 
+# Inventory Not Found Error
 class InventoryNotFoundError(InventoryError):
     """Raised when a requested inventory record or reservation cannot be found."""
 
 
+# Duplicate Inventory Error
 class DuplicateInventoryError(InventoryError):
     """Raised when creating a duplicate product-level or variant-level inventory record."""
 
 
+# Insufficient Stock Error
 class InsufficientStockError(InventoryError):
     """Raised when available or physical stock is insufficient for an operation."""
 
 
+# Invalid Inventory Input Error
 class InvalidInventoryInputError(InventoryError):
     """Raised when caller inputs violate inventory rules or constraints."""
 
 
+# Invalid Reservation State Error
 class InvalidReservationStateError(InventoryError):
     """Raised on an invalid stock reservation lifecycle state transition."""
 
@@ -73,6 +79,7 @@ class InvalidReservationStateError(InventoryError):
 # Internal Helpers
 
 
+# Extract ID
 def _extract_id(obj_or_id, name: str = "id") -> UUID:
     """Extract and validate a UUID primary key from a model instance or UUID string."""
     raw = obj_or_id.pk if hasattr(obj_or_id, "pk") else obj_or_id
@@ -86,6 +93,7 @@ def _extract_id(obj_or_id, name: str = "id") -> UUID:
         raise InvalidInventoryInputError(f"Invalid UUID for {name}.") from exc
 
 
+# Validate Non Negative Int
 def _validate_non_negative_int(value, field_name: str) -> int:
     """Ensure value is a non-boolean integer >= 0."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -95,6 +103,7 @@ def _validate_non_negative_int(value, field_name: str) -> int:
     return value
 
 
+# Validate Positive Int
 def _validate_positive_int(value, field_name: str) -> int:
     """Ensure value is a non-boolean integer > 0."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -109,6 +118,7 @@ def _normalize_text(value: str | None) -> str:
     return (value or "").strip()
 
 
+# Validate Catalog Visibility
 def _validate_catalog_visibility(
     product: Product,
     variant: ProductVariant | None = None,
@@ -127,6 +137,7 @@ def _validate_catalog_visibility(
     )
 
 
+# Evaluate Inventory Availability
 def _evaluate_inventory_availability(
     *,
     inventory: Inventory | None,
@@ -221,29 +232,34 @@ def _evaluate_inventory_availability(
     }
 
 
-def _lock_inventory(inventory_or_id) -> Inventory:
+# Lock Inventory
+def _lock_inventory(inventory_or_id, *, allow_marketplace: bool = False) -> Inventory:
     """Lock only the Inventory row with SELECT FOR UPDATE OF self.
 
     Uses ``of=("self",)`` because ``select_related("product__brand", "variant")``
     produces SQL LEFT OUTER JOINs that PostgreSQL forbids under bare ``FOR UPDATE``.
+    Legacy callers keep ``allow_marketplace=False`` so marketplace inventory rows
+    cannot be mutated by direct ID through single-vendor services or APIs.
     """
     inventory_id = _extract_id(inventory_or_id, "inventory")
+    qs = Inventory.objects.select_for_update(of=("self",)).select_related(
+        "product", "product__brand", "product__category", "variant"
+    )
+    if not allow_marketplace:
+        qs = qs.filter(offer__isnull=True, warehouse__isnull=True)
     try:
-        return (
-            Inventory.objects.select_for_update(of=("self",))
-            .select_related("product", "product__brand", "product__category", "variant")
-            .get(pk=inventory_id)
-        )
+        return qs.get(pk=inventory_id)
     except Inventory.DoesNotExist as exc:
         raise InventoryNotFoundError("Inventory record not found.") from exc
 
 
+# Lock Inventory By Target
 def _lock_inventory_by_target(product, variant=None) -> Inventory:
-    """Lock an Inventory row strictly matching product and optional variant without parent fallback."""
+    """Lock a legacy Inventory row strictly matching product and optional variant without parent fallback."""
     product_id = _extract_id(product, "product")
     qs = Inventory.objects.select_for_update(of=("self",)).select_related(
         "product", "product__brand", "product__category", "variant"
-    )
+    ).filter(offer__isnull=True, warehouse__isnull=True)
     if variant is not None:
         variant_id = _extract_id(variant, "variant")
         qs = qs.filter(product_id=product_id, variant_id=variant_id)
@@ -256,6 +272,7 @@ def _lock_inventory_by_target(product, variant=None) -> Inventory:
     return inventory
 
 
+# Lock Reservation With Inventory
 def _lock_reservation_with_inventory(reservation_or_id) -> tuple[Inventory, StockReservation]:
     """Lock Inventory first and then StockReservation to preserve strict lock hierarchy."""
     reservation_id = _extract_id(reservation_or_id, "reservation")
@@ -267,7 +284,7 @@ def _lock_reservation_with_inventory(reservation_or_id) -> tuple[Inventory, Stoc
     if ref is None:
         raise InventoryNotFoundError("Stock reservation not found.")
 
-    locked_inventory = _lock_inventory(ref["inventory_id"])
+    locked_inventory = _lock_inventory(ref["inventory_id"], allow_marketplace=True)
     try:
         locked_reservation = StockReservation.objects.select_for_update(of=("self",)).get(
             pk=reservation_id,
@@ -279,6 +296,7 @@ def _lock_reservation_with_inventory(reservation_or_id) -> tuple[Inventory, Stoc
     return locked_inventory, locked_reservation
 
 
+# Expire Due Reservations Locked
 def _expire_due_reservations_locked(
     locked_inventory: Inventory,
     *,
@@ -323,6 +341,7 @@ def _expire_due_reservations_locked(
     return due_reservations
 
 
+# Record Stock Movement
 def _record_stock_movement(
     *,
     inventory: Inventory,
@@ -355,6 +374,7 @@ def _record_stock_movement(
 # Inventory Configuration & Lookup Services
 
 
+# Create Inventory
 @transaction.atomic
 def create_inventory(
     *,
@@ -396,7 +416,7 @@ def create_inventory(
                 "Variant must belong to the specified product."
             )
 
-    existing_qs = Inventory.objects.filter(product=locked_product)
+    existing_qs = Inventory.objects.filter(product=locked_product, offer__isnull=True, warehouse__isnull=True)
     if resolved_variant is not None:
         existing_qs = existing_qs.filter(variant=resolved_variant)
     else:
@@ -442,10 +462,11 @@ def create_inventory(
     return inventory
 
 
+# Resolve Inventory
 def resolve_inventory(*, product, variant=None, active_only: bool = False) -> Inventory:
     """Resolve exact product-level or variant-level inventory without parent fallback."""
     product_id = _extract_id(product, "product")
-    qs = Inventory.objects.select_related(
+    qs = Inventory.objects.filter(offer__isnull=True, warehouse__isnull=True).select_related(
         "product", "product__brand", "product__category", "variant"
     )
     if variant is not None:
@@ -465,6 +486,7 @@ def resolve_inventory(*, product, variant=None, active_only: bool = False) -> In
     return inventory
 
 
+# Get Stock Availability
 def get_stock_availability(
     *,
     product,
@@ -508,6 +530,7 @@ def get_stock_availability(
     )
 
 
+# Get Bulk Stock Availability
 def get_bulk_stock_availability(
     *,
     targets: list[dict],
@@ -579,7 +602,7 @@ def get_bulk_stock_availability(
         query_filter |= Q(variant_id__in=variant_ids)
 
     inv_qs = (
-        Inventory.objects.filter(query_filter)
+        Inventory.objects.filter(query_filter, offer__isnull=True, warehouse__isnull=True)
         if query_filter
         else Inventory.objects.none()
     )
@@ -648,6 +671,7 @@ def get_bulk_stock_availability(
     return results
 
 
+# Update Inventory Configuration
 @transaction.atomic
 def update_inventory_configuration(
     *,
@@ -655,13 +679,14 @@ def update_inventory_configuration(
     low_stock_threshold: int | None = None,
     track_inventory: bool | None = None,
     is_active: bool | None = None,
+    allow_marketplace: bool = False,
 ) -> Inventory:
     """Safely update inventory configuration fields without allowing counter edits.
 
     Inline-expires any due reservations before evaluating active-reservation
     guards on disabling tracking or deactivating inventory.
     """
-    locked_inventory = _lock_inventory(inventory)
+    locked_inventory = _lock_inventory(inventory, allow_marketplace=allow_marketplace)
     _expire_due_reservations_locked(locked_inventory)
 
     update_fields: list[str] = []
@@ -716,6 +741,7 @@ def update_inventory_configuration(
 # Physical Stock Operations (Every Change Writes a StockMovement)
 
 
+# Add Stock
 @transaction.atomic
 def add_stock(
     *,
@@ -726,6 +752,7 @@ def add_stock(
     reference_type: str = "",
     reference_id: str = "",
     changed_by=None,
+    allow_marketplace: bool = False,
 ) -> tuple[Inventory, StockMovement]:
     """Increase physical stock quantity and create an append-only StockMovement."""
     qty = _validate_positive_int(quantity, "quantity")
@@ -734,7 +761,7 @@ def add_stock(
             f"Unsupported inbound movement type '{movement_type}'."
         )
 
-    locked_inventory = _lock_inventory(inventory)
+    locked_inventory = _lock_inventory(inventory, allow_marketplace=allow_marketplace)
     prev_qty = locked_inventory.quantity
     new_qty = prev_qty + qty
 
@@ -756,6 +783,7 @@ def add_stock(
     return locked_inventory, movement
 
 
+# Remove Stock
 @transaction.atomic
 def remove_stock(
     *,
@@ -766,6 +794,7 @@ def remove_stock(
     reference_type: str = "",
     reference_id: str = "",
     changed_by=None,
+    allow_marketplace: bool = False,
 ) -> tuple[Inventory, StockMovement]:
     """Decrease physical stock safely without encroaching on active reservations."""
     qty = _validate_positive_int(quantity, "quantity")
@@ -780,7 +809,7 @@ def remove_stock(
             "A meaningful reason is required for damaged stock operations."
         )
 
-    locked_inventory = _lock_inventory(inventory)
+    locked_inventory = _lock_inventory(inventory, allow_marketplace=allow_marketplace)
     _expire_due_reservations_locked(locked_inventory)
 
     prev_qty = locked_inventory.quantity
@@ -808,6 +837,7 @@ def remove_stock(
     return locked_inventory, movement
 
 
+# Audited Stock Quantity Adjustment
 @transaction.atomic
 def adjust_stock(
     *,
@@ -817,6 +847,7 @@ def adjust_stock(
     reference_type: str = "MANUAL_ADJUSTMENT",
     reference_id: str = "",
     changed_by=None,
+    allow_marketplace: bool = False,
 ) -> tuple[Inventory, StockMovement]:
     """Reconcile on-hand stock to ``new_quantity`` with mandatory reason and ledger entry."""
     target_qty = _validate_non_negative_int(new_quantity, "new_quantity")
@@ -826,7 +857,7 @@ def adjust_stock(
             "A meaningful reason is required for manual stock adjustments."
         )
 
-    locked_inventory = _lock_inventory(inventory)
+    locked_inventory = _lock_inventory(inventory, allow_marketplace=allow_marketplace)
     _expire_due_reservations_locked(locked_inventory)
 
     prev_qty = locked_inventory.quantity
@@ -859,6 +890,7 @@ def adjust_stock(
     return locked_inventory, movement
 
 
+# Record Damaged Stock
 @transaction.atomic
 def record_damaged_stock(
     *,
@@ -868,6 +900,7 @@ def record_damaged_stock(
     reference_type: str = "DAMAGE_REPORT",
     reference_id: str = "",
     changed_by=None,
+    allow_marketplace: bool = False,
 ) -> tuple[Inventory, StockMovement]:
     """Write off damaged stock using the DAMAGE movement type."""
     return remove_stock(
@@ -878,9 +911,11 @@ def record_damaged_stock(
         reference_type=reference_type,
         reference_id=reference_id,
         changed_by=changed_by,
+        allow_marketplace=allow_marketplace,
     )
 
 
+# Restock Returned Items
 @transaction.atomic
 def restock_returned_items(
     *,
@@ -890,6 +925,7 @@ def restock_returned_items(
     reference_type: str = "RETURN",
     reference_id: str = "",
     changed_by=None,
+    allow_marketplace: bool = False,
 ) -> tuple[Inventory, StockMovement]:
     """Return sellable items back into stock using the RETURN movement type."""
     return add_stock(
@@ -900,12 +936,14 @@ def restock_returned_items(
         reference_type=reference_type,
         reference_id=reference_id,
         changed_by=changed_by,
+        allow_marketplace=allow_marketplace,
     )
 
 
 # Stock Reservation Lifecycle Services
 
 
+# Reserve Stock
 @transaction.atomic
 def reserve_stock(
     *,
@@ -919,6 +957,7 @@ def reserve_stock(
     ttl_seconds: int | None = None,
     idempotency_key: str | None = None,
     now: datetime | None = None,
+    allow_marketplace: bool = False,
 ) -> StockReservation:
     """Create a temporary ACTIVE reservation against available stock.
 
@@ -937,6 +976,8 @@ def reserve_stock(
     cleaned_key = _normalize_text(idempotency_key) or None
     current_time = now or timezone.now()
 
+    # Reject conflicting expiry inputs so reservation TTLs remain unambiguous.
+    # Target Inventory rows are locked via SELECT FOR UPDATE inside this atomic block.
     if expires_at is not None and ttl_seconds is not None:
         raise InvalidInventoryInputError(
             "Specify either expires_at or ttl_seconds, not both."
@@ -954,7 +995,7 @@ def reserve_stock(
         raise InvalidInventoryInputError("expires_at must be a future timestamp.")
 
     if inventory is not None:
-        locked_inventory = _lock_inventory(inventory)
+        locked_inventory = _lock_inventory(inventory, allow_marketplace=allow_marketplace)
     elif product is not None:
         locked_inventory = _lock_inventory_by_target(product, variant=variant)
     else:
@@ -1052,6 +1093,7 @@ def reserve_stock(
     return reservation
 
 
+# Idempotent Reservation Release
 @transaction.atomic
 def release_reservation(*, reservation) -> StockReservation:
     """Release an ACTIVE reservation back into available stock without creating StockMovement."""
@@ -1080,6 +1122,7 @@ def release_reservation(*, reservation) -> StockReservation:
     return locked_reservation
 
 
+# Atomic Stock Consumption on Payment Confirmation
 @transaction.atomic
 def consume_reservation(
     *,
@@ -1173,6 +1216,7 @@ def consume_reservation(
     return locked_reservation, locked_inventory, movement
 
 
+# Expire Reservation
 @transaction.atomic
 def expire_reservation(*, reservation, now: datetime | None = None) -> StockReservation:
     """Expire a single due ACTIVE reservation safely."""
@@ -1207,6 +1251,7 @@ def expire_reservation(*, reservation, now: datetime | None = None) -> StockRese
     return locked_reservation
 
 
+# Expired Stock Hold Cleanup
 def expire_due_reservations(*, now: datetime | None = None, limit: int | None = None) -> dict:
     """Batch-expire all due ACTIVE reservations in deterministic Inventory PK order.
 
@@ -1236,7 +1281,7 @@ def expire_due_reservations(*, now: datetime | None = None, limit: int | None = 
 
     for inv_id in inventory_ids:
         with transaction.atomic():
-            locked_inventory = _lock_inventory(inv_id)
+            locked_inventory = _lock_inventory(inv_id, allow_marketplace=True)
             expired = _expire_due_reservations_locked(locked_inventory, now=current_time)
             if expired:
                 processed_inventories += 1

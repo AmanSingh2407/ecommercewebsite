@@ -22,7 +22,7 @@ from decimal import Decimal
 import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import connection, models, transaction
+from django.db import connection, models
 from django.db.models import (
     Case,
     Count,
@@ -102,6 +102,7 @@ class HasCategoryManagePermission(permissions.BasePermission):
     """
     message = "You do not have permission to manage categories (required: 'catalog.category.manage')."
 
+    # Permission Check
     def has_permission(self, request, view):
         user = request.user
         if not user or not user.is_authenticated or not user.is_active:
@@ -111,7 +112,6 @@ class HasCategoryManagePermission(permissions.BasePermission):
             return True
 
         return has_permission(user, "catalog.category.manage", request=request)
-
 
 
 # CATEGORY VIEWSET
@@ -196,6 +196,7 @@ class HasCategoryManagePermission(permissions.BasePermission):
         ),
     ),
 )
+# Category View Set
 class CategoryViewSet(viewsets.ModelViewSet):
     """
     Universal Category management ViewSet.
@@ -210,6 +211,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ordering_fields = ["name", "display_order", "created_at"]
     ordering = ["display_order", "name"]
 
+    # Endpoint Permissions
     def get_permissions(self):
         """
         - GET / HEAD / OPTIONS: Open to all clients (AllowAny).
@@ -228,6 +230,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return True
         return has_permission(user, "catalog.category.manage", request=self.request)
 
+    # Filter Queryset
     def get_queryset(self):
         """
         Applies security boundaries and query filters:
@@ -318,7 +321,6 @@ class CategoryViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-
 # BRAND VIEWSET
 @extend_schema_view(
     list=extend_schema(
@@ -390,6 +392,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
         ),
     ),
 )
+# Brand View Set
 class BrandViewSet(viewsets.ModelViewSet):
     """
     Universal Brand / Manufacturer management ViewSet.
@@ -405,6 +408,7 @@ class BrandViewSet(viewsets.ModelViewSet):
     ordering_fields = ["name", "created_at"]
     ordering = ["name"]
 
+    # Endpoint Permissions
     def get_permissions(self):
         """
         - GET / HEAD / OPTIONS: Open to all clients (AllowAny).
@@ -423,6 +427,7 @@ class BrandViewSet(viewsets.ModelViewSet):
             return True
         return has_permission(user, "catalog.category.manage", request=self.request)
 
+    # Filter Queryset
     def get_queryset(self):
         """
         Applies security boundaries and query filters:
@@ -478,9 +483,9 @@ class BrandViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-
 # PRODUCT PERMISSIONS & ANCESTOR HIERARCHY HELPERS
 
+# Get Public Valid Category IDs
 def _get_public_valid_category_ids() -> set:
     """
     Computes category IDs that are active and whose entire ancestor chain is active.
@@ -489,6 +494,7 @@ def _get_public_valid_category_ids() -> set:
     return get_public_valid_category_ids()
 
 
+# Has Product Permission
 class HasProductPermission(permissions.BasePermission):
     """
     Enforces granular RBAC permissions for Product operations:
@@ -506,6 +512,7 @@ class HasProductPermission(permissions.BasePermission):
     """
     message = "You do not have permission to perform this product operation."
 
+    # Permission Check
     def has_permission(self, request, view):
         if request.method in permissions.SAFE_METHODS:
             return True
@@ -540,6 +547,7 @@ class HasProductPermission(permissions.BasePermission):
         return False
 
 
+# Has Tax Rate Permission
 class HasTaxRatePermission(permissions.BasePermission):
     """RBAC permission enforcement for Catalog TaxRate management endpoints."""
 
@@ -558,6 +566,7 @@ class HasTaxRatePermission(permissions.BasePermission):
         "pricing.price_list.manage",
     )
 
+    # Permission Check
     def has_permission(self, request, view):
         user = request.user
         if not user or not user.is_authenticated or not user.is_active:
@@ -573,6 +582,7 @@ class HasTaxRatePermission(permissions.BasePermission):
         return any(has_permission(user, code, request=request) for code in required)
 
 
+# Catalog Product Ordering Filter
 class CatalogProductOrderingFilter(filters.OrderingFilter):
     """Supports sorting products by final payable price (with NULLS LAST) and core fields."""
 
@@ -596,6 +606,7 @@ class CatalogProductOrderingFilter(filters.OrderingFilter):
         return queryset.order_by(*expressions)
 
 
+# Get Request Pricing Context
 def _get_request_pricing_context(request) -> tuple[dict, str]:
     """Resolve and cache StoreConfig pricing defaults and active currency on request."""
     cached = getattr(request, "_cached_catalog_pricing_ctx", None)
@@ -617,6 +628,7 @@ def _get_request_pricing_context(request) -> tuple[dict, str]:
     return result
 
 
+# Parse Optional Price Param
 def _parse_optional_price_param(raw_value: str | None, param_name: str) -> Decimal | None:
     """Strictly parse non-negative finite Decimal price filter query parameters."""
     if raw_value is None or not raw_value.strip():
@@ -628,6 +640,7 @@ def _parse_optional_price_param(raw_value: str | None, param_name: str) -> Decim
         raise DRFValidationError(detail) from exc
 
 
+# Build Eligible Price Subquery
 def _build_eligible_price_subquery(*, active_currency: str, store_settings: dict):
     """Build correlated ProductPrice queryset computing DB-level final payable price.
 
@@ -699,6 +712,7 @@ def _build_eligible_price_subquery(*, active_currency: str, store_settings: dict
     partial_update=extend_schema(tags=["Catalog - Tax Rates"], summary="Partial update tax rate"),
     destroy=extend_schema(tags=["Catalog - Tax Rates"], summary="Delete unreferenced tax rate"),
 )
+# Tax Rate View Set
 class TaxRateViewSet(viewsets.ModelViewSet):
     """Staff RBAC-protected CRUD API for dynamic reusable TaxRates."""
 
@@ -711,6 +725,7 @@ class TaxRateViewSet(viewsets.ModelViewSet):
     ordering_fields = ["rate_percentage", "name", "code", "created_at"]
     ordering = ["rate_percentage", "name"]
 
+    # Filter Queryset
     def get_queryset(self):
         qs = super().get_queryset()
         code = self.request.query_params.get("code")
@@ -806,6 +821,7 @@ class TaxRateViewSet(viewsets.ModelViewSet):
         description="Safely deletes a product and cleans up image storage. Requires 'catalog.product.delete' permission.",
     ),
 )
+# Product View Set
 class ProductViewSet(viewsets.ModelViewSet):
     """
     Production-ready REST API ViewSet for Product, ProductImage, and integrated Pricing.
@@ -827,6 +843,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     ]
     ordering = ["-created_at"]
 
+    # Endpoint Permissions
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
@@ -849,6 +866,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         context["_can_view_all_products"] = self._can_view_all_products()
         return context
 
+    # Filter Queryset
     def get_queryset(self):
         """
         Applies security boundaries, prefetching, price filtering/annotations, and query filters.
@@ -1012,13 +1030,13 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         """
-        Deletes a product safely. Handles models.RestrictedError if protected
+        Deletes a product safely. Handles restricted and protected relations
         by downstream foreign keys (orders, inventory, etc.).
         """
         instance = self.get_object()
         try:
             self.perform_destroy(instance)
-        except models.RestrictedError:
+        except (models.ProtectedError, models.RestrictedError):
             return Response(
                 {
                     "error": "restricted_deletion",
@@ -1031,6 +1049,7 @@ class ProductViewSet(viewsets.ModelViewSet):
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    # Delete Record
     def perform_destroy(self, instance):
         """Deletes product first (respecting RESTRICT) before removing disk image files."""
         images_to_delete = [img.image for img in instance.images.all() if img.image]
@@ -1336,9 +1355,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         return self._handle_target_pricing(request, product=product, variant=variant)
 
 
-
 # ATTRIBUTE PERMISSION
 
+# Has Attribute Manage Permission
 class HasAttributeManagePermission(permissions.BasePermission):
     """
     Grants attribute and category mapping privileges to:
@@ -1348,6 +1367,7 @@ class HasAttributeManagePermission(permissions.BasePermission):
     """
     message = "You do not have permission to manage catalog attributes (required: 'catalog.category.manage')."
 
+    # Permission Check
     def has_permission(self, request, view):
         if request.method in permissions.SAFE_METHODS:
             return True
@@ -1357,7 +1377,6 @@ class HasAttributeManagePermission(permissions.BasePermission):
         if getattr(user, "is_superuser", False):
             return True
         return has_permission(user, "catalog.category.manage", request=request)
-
 
 
 # ATTRIBUTE DEFINITION VIEWSET
@@ -1391,6 +1410,7 @@ class HasAttributeManagePermission(permissions.BasePermission):
         summary="Delete attribute definition",
     ),
 )
+# Attribute Definition View Set
 class AttributeDefinitionViewSet(viewsets.ModelViewSet):
     """
     API for managing master Attribute Definitions.
@@ -1404,6 +1424,7 @@ class AttributeDefinitionViewSet(viewsets.ModelViewSet):
     ordering_fields = ["name", "code", "data_type", "created_at"]
     ordering = ["name"]
 
+    # Filter Queryset
     def get_queryset(self):
         qs = super().get_queryset()
         data_type = self.request.query_params.get("data_type")
@@ -1440,6 +1461,7 @@ class AttributeDefinitionViewSet(viewsets.ModelViewSet):
     update=extend_schema(tags=["Catalog - Attribute Options"], summary="Update option"),
     destroy=extend_schema(tags=["Catalog - Attribute Options"], summary="Delete option"),
 )
+# Attribute Option View Set
 class AttributeOptionViewSet(viewsets.ModelViewSet):
     """
     API for managing options for Select/MultiSelect attributes.
@@ -1452,6 +1474,7 @@ class AttributeOptionViewSet(viewsets.ModelViewSet):
     ordering_fields = ["display_order", "label", "created_at"]
     ordering = ["display_order", "label"]
 
+    # Filter Queryset
     def get_queryset(self):
         qs = super().get_queryset()
         attr_id = self.request.query_params.get("attribute")
@@ -1487,6 +1510,7 @@ class AttributeOptionViewSet(viewsets.ModelViewSet):
     update=extend_schema(tags=["Catalog - Category Attributes"], summary="Update mapping configuration"),
     destroy=extend_schema(tags=["Catalog - Category Attributes"], summary="Remove attribute from category"),
 )
+# Category Attribute View Set
 class CategoryAttributeViewSet(viewsets.ModelViewSet):
     """
     API for managing Category-Attribute mappings.
@@ -1499,6 +1523,7 @@ class CategoryAttributeViewSet(viewsets.ModelViewSet):
     ordering_fields = ["display_order", "created_at"]
     ordering = ["display_order", "created_at"]
 
+    # Filter Queryset
     def get_queryset(self):
         qs = super().get_queryset()
         cat_id = self.request.query_params.get("category")
@@ -1543,6 +1568,7 @@ class CategoryAttributeViewSet(viewsets.ModelViewSet):
     update=extend_schema(tags=["Catalog - Product Variants"], summary="Update product variant"),
     destroy=extend_schema(tags=["Catalog - Product Variants"], summary="Delete product variant"),
 )
+# Product Variant View Set
 class ProductVariantViewSet(viewsets.ModelViewSet):
     """
     API for managing purchasable Product Variants.
@@ -1570,6 +1596,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         context["_can_view_all_products"] = self._can_view_all()
         return context
 
+    # Filter Queryset
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return ProductVariant.objects.none()
@@ -1618,7 +1645,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
                     "error": "restricted_deletion",
                     "message": (
                         f"Cannot delete variant '{instance.sku}' because it is referenced "
-                        "by protected pricing or inventory records. Mark it inactive instead."
+                        "by protected downstream records. Mark it inactive instead."
                     ),
                 },
                 status=status.HTTP_409_CONFLICT,

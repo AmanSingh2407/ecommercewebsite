@@ -16,6 +16,7 @@ from .services import PaymentError
 from .test_services import SettlementFixtures
 
 
+# Payment API Tests
 class PaymentAPITests(SettlementFixtures, APITransactionTestCase):
     root = "/api/v1/payments/"
     orders = "/api/v1/orders/"

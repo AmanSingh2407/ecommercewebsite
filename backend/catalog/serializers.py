@@ -32,7 +32,6 @@ from .models import (
     compute_canonical_combination_key,
 )
 from .pricing import (
-    calculate_price_breakdown,
     compute_variant_price_range,
     format_pricing_response,
     get_store_pricing_settings,
@@ -48,9 +47,9 @@ ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif", "avif"}
 MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
-
 # ATTRIBUTE OPTION SERIALIZER
 
+# Attribute Option Serializer
 class AttributeOptionSerializer(serializers.ModelSerializer):
     """
     Serializer for predefined options of Select/MultiSelect attributes.
@@ -82,6 +81,7 @@ class AttributeOptionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Option value cannot be blank.")
         return value
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         attr = data.get("attribute") or (self.instance.attribute if self.instance else None) or self.context.get("attribute")
         val = data.get("value") or (self.instance.value if self.instance else None)
@@ -98,6 +98,7 @@ class AttributeOptionSerializer(serializers.ModelSerializer):
 
 # ATTRIBUTE DEFINITION SERIALIZER
 
+# Attribute Definition Serializer
 class AttributeDefinitionSerializer(serializers.ModelSerializer):
     """
     Serializer for AttributeDefinition master registry.
@@ -139,9 +140,9 @@ class AttributeDefinitionSerializer(serializers.ModelSerializer):
         return value
 
 
-
 # CATEGORY ATTRIBUTE MAPPING SERIALIZER
 
+# Category Attribute Serializer
 class CategoryAttributeSerializer(serializers.ModelSerializer):
     """
     Serializer for mapping Attributes to Categories.
@@ -212,6 +213,7 @@ class CategoryAttributeSerializer(serializers.ModelSerializer):
             ]
         return []
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         cat = data.get("category") or (self.instance.category if self.instance else None)
         attr = data.get("attribute") or (self.instance.attribute if self.instance else None)
@@ -226,9 +228,9 @@ class CategoryAttributeSerializer(serializers.ModelSerializer):
         return data
 
 
-
 # CATEGORY CONFIGURATION SERIALIZER (FOR DYNAMIC FRONTEND FORM GENERATION)
 
+# Category Configuration Attribute Serializer
 class CategoryConfigurationAttributeSerializer(serializers.Serializer):
     """Attribute specification item within category configuration."""
 
@@ -263,6 +265,7 @@ class CategoryConfigurationAttributeSerializer(serializers.Serializer):
         return []
 
 
+# Category Configuration Serializer
 class CategoryConfigurationSerializer(serializers.Serializer):
     """
     Returns full dynamic product creation form configuration for a category.
@@ -290,6 +293,7 @@ class CategoryConfigurationSerializer(serializers.Serializer):
 # ============================================================================
 
 
+# Translate Django Validation Error
 def _translate_django_validation_error(exc: DjangoValidationError):
     """Convert Django ValidationError into DRF ValidationError preserving field errors."""
     if hasattr(exc, "message_dict"):
@@ -297,6 +301,7 @@ def _translate_django_validation_error(exc: DjangoValidationError):
     raise serializers.ValidationError(exc.messages) from exc
 
 
+# Tax Rate Serializer
 @extend_schema_serializer(component_name="CatalogTaxRate")
 class TaxRateSerializer(serializers.ModelSerializer):
     """Serializer for dynamic reusable TaxRate configuration inside Catalog."""
@@ -363,6 +368,7 @@ class TaxRateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Tax rate must be a finite decimal number.")
         return value
 
+    # Create Operation
     def create(self, validated_data):
         try:
             return super().create(validated_data)
@@ -373,6 +379,7 @@ class TaxRateSerializer(serializers.ModelSerializer):
                 {"code": "A tax rate with this code already exists."}
             ) from exc
 
+    # Update Operation
     def update(self, instance, validated_data):
         try:
             return super().update(instance, validated_data)
@@ -384,6 +391,7 @@ class TaxRateSerializer(serializers.ModelSerializer):
             ) from exc
 
 
+# Product Price Write Serializer
 class ProductPriceWriteSerializer(serializers.Serializer):
     """Input serializer for product-level or variant-level pricing configuration."""
 
@@ -429,6 +437,7 @@ class ProductPriceWriteSerializer(serializers.Serializer):
             return self.context["_store_pricing_settings"]
         return get_store_pricing_settings()
 
+    # Input Validation
     def validate(self, attrs: dict) -> dict:
         store_settings = self._get_store_settings()
         existing_price: ProductPrice | None = self.context.get("existing_price")
@@ -523,6 +532,7 @@ class ProductPriceWriteSerializer(serializers.Serializer):
         return attrs
 
 
+# Product Price Calculated Serializer
 class ProductPriceCalculatedSerializer(serializers.Serializer):
     """Calculated pricing breakdown returned within product, variant, and pricing APIs."""
 
@@ -542,6 +552,7 @@ class ProductPriceCalculatedSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(read_only=True)
 
 
+# Product Price Range Serializer
 class ProductPriceRangeSerializer(serializers.Serializer):
     """Minimum and maximum payable prices across active variants in a single currency."""
 
@@ -550,6 +561,7 @@ class ProductPriceRangeSerializer(serializers.Serializer):
     max_price = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
 
+# Pricing Nested Field
 @extend_schema_field(ProductPriceCalculatedSerializer(allow_null=True))
 class PricingNestedField(serializers.Field):
     """Custom nested field accepting write pricing payloads and outputting calculated breakdowns."""
@@ -613,6 +625,7 @@ class PricingNestedField(serializers.Field):
         write_serializer.is_valid(raise_exception=True)
         return write_serializer.validated_data
 
+    # Format Response
     def to_representation(self, instance):
         store_settings, currency, can_view_all = self._get_store_settings_and_currency()
         if hasattr(instance, "_prefetched_objects_cache") and "catalog_prices" in instance._prefetched_objects_cache:
@@ -635,6 +648,7 @@ class PricingNestedField(serializers.Field):
 
 # PRODUCT VARIANT SERIALIZER
 
+# Product Variant Serializer
 class ProductVariantSerializer(serializers.ModelSerializer):
     """
     Serializer for purchasable ProductVariant combinations with nested pricing support.
@@ -742,6 +756,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"A product variant with SKU '{value}' already exists.")
         return value
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         product = data.get("product") or (self.instance.product if self.instance else None) or self.context.get("product")
         if not product and not self.instance:
@@ -766,6 +781,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
 
         return data
 
+    # Create Operation
     @transaction.atomic
     def create(self, validated_data: dict) -> ProductVariant:
         pricing_data = validated_data.pop("pricing", None)
@@ -786,6 +802,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
                 _translate_django_validation_error(exc)
         return variant
 
+    # Update Operation
     @transaction.atomic
     def update(self, instance: ProductVariant, validated_data: dict) -> ProductVariant:
         pricing_data = validated_data.pop("pricing", None)
@@ -805,7 +822,6 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             except DjangoValidationError as exc:
                 _translate_django_validation_error(exc)
         return variant
-
 
 
 # CATEGORY SERIALIZER
@@ -914,6 +930,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
         return value
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         """
         Cross-field validation:
@@ -935,6 +952,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
 # BRAND SERIALIZER
 
+# Brand Serializer
 class BrandSerializer(serializers.ModelSerializer):
     """
     Brand / Manufacturer serializer.
@@ -1008,10 +1026,9 @@ class BrandSerializer(serializers.ModelSerializer):
         return value
 
 
-
-
 # PRODUCT IMAGE SERIALIZER
 
+# Product Image Serializer
 class ProductImageSerializer(serializers.ModelSerializer):
     """
     Product and variant gallery image serializer.
@@ -1061,6 +1078,7 @@ class ProductImageSerializer(serializers.ModelSerializer):
     def validate_alt_text(self, value: str) -> str:
         return value.strip() if value else ""
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         """
         Validates product presence on creation and ensures variant (if set)
@@ -1084,12 +1102,14 @@ class ProductImageSerializer(serializers.ModelSerializer):
             )
         return data
 
+    # Create Operation
     def create(self, validated_data: dict) -> ProductImage:
         try:
             return super().create(validated_data)
         except DjangoValidationError as exc:
             _translate_django_validation_error(exc)
 
+    # Update Operation
     def update(self, instance: ProductImage, validated_data: dict) -> ProductImage:
         try:
             return super().update(instance, validated_data)
@@ -1097,9 +1117,9 @@ class ProductImageSerializer(serializers.ModelSerializer):
             _translate_django_validation_error(exc)
 
 
-
 # PRODUCT SERIALIZER
 
+# Product Serializer
 class ProductSerializer(serializers.ModelSerializer):
     """
     Universal Product serializer for any retail vertical.
@@ -1266,6 +1286,7 @@ class ProductSerializer(serializers.ModelSerializer):
             is not None
         )
 
+    # Create Operation
     @transaction.atomic
     def create(self, validated_data: dict) -> Product:
         pricing_data = validated_data.pop("pricing", None)
@@ -1286,6 +1307,7 @@ class ProductSerializer(serializers.ModelSerializer):
                 _translate_django_validation_error(exc)
         return product
 
+    # Update Operation
     @transaction.atomic
     def update(self, instance: Product, validated_data: dict) -> Product:
         pricing_data = validated_data.pop("pricing", None)
@@ -1421,6 +1443,7 @@ class ProductSerializer(serializers.ModelSerializer):
             )
         return value
 
+    # Input Validation
     def validate(self, data: dict) -> dict:
         """
         Cross-field dynamic attribute validation:

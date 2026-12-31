@@ -20,10 +20,11 @@ from .gateways.registry import get_refund_gateway, get_verification_gateway
 from .models import Refund
 from .services import PaymentError
 from .test_services import SettlementFixtures
-from .test_settlement import OnlineFixtures
+from .test_settlement import OnlineFixtures, _PostgresFlushMixin
 
 
-class RefundTests(OnlineFixtures, SettlementFixtures, TransactionTestCase):
+# Refund Tests
+class RefundTests(_PostgresFlushMixin, OnlineFixtures, SettlementFixtures, TransactionTestCase):
     def setUp(self):
         super().setUp()
         for name in ("get_verification_gateway", "get_refund_gateway"):
@@ -198,7 +199,8 @@ class RefundTests(OnlineFixtures, SettlementFixtures, TransactionTestCase):
             self.assertEqual(sum(pool.map(reserve, (self.actor, self.reviewer))), 1)
 
 
-class ManualRefundTests(SettlementFixtures, TransactionTestCase):
+# Manual Refund Tests
+class ManualRefundTests(_PostgresFlushMixin, SettlementFixtures, TransactionTestCase):
     def test_verified_collection_preserved(self):
         order = self.delivered()
         self.record(order)
@@ -214,7 +216,8 @@ class ManualRefundTests(SettlementFixtures, TransactionTestCase):
         self.assertEqual(order.payment.refunded_amount, 0)
 
 
-class RefundAdapterTests(TransactionTestCase):
+# Refund Adapter Tests
+class RefundAdapterTests(_PostgresFlushMixin, TransactionTestCase):
     def test_sdk_create_and_fetch(self):
         receipt = "mmr_" + token_hex(16)
         payload = dict(entity="refund", id="rfnd_One", payment_id="pay_One", status="pending",

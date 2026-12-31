@@ -14,6 +14,7 @@ def _valid_id(value, prefix):
     return isinstance(value, str) and bool(re.fullmatch(prefix + r"_[a-zA-Z0-9]{1,90}", value))
 
 
+# Transport
 class _Transport(requests.Session):
     """Enforce timeouts at the SDK's HTTP boundary and sanitize before SDK logging."""
 
@@ -53,6 +54,7 @@ class _Transport(requests.Session):
             raise GatewayError("gateway_response") from None
 
 
+# Razorpay Gateway
 class RazorpayGateway:
     name = "razorpay"
     mode = "TEST"
@@ -86,6 +88,7 @@ class RazorpayGateway:
     def valid_order_id(self, order_id):
         return _valid_id(order_id, "order")
 
+    # Input Validation
     def validate(self, intent):
         if intent.currency not in self.currencies:
             raise GatewayError("unsupported_currency")

@@ -26,6 +26,7 @@ from django.utils import timezone
 from rest_framework import permissions
 
 
+# Is User Locked
 def _is_user_locked(user) -> bool:
     """Check whether a user account is currently temporarily locked."""
     if getattr(user, "is_account_locked", False):
@@ -34,6 +35,7 @@ def _is_user_locked(user) -> bool:
     return bool(locked_until is not None and locked_until > timezone.now())
 
 
+# Is Active Customer
 class IsActiveCustomer(permissions.BasePermission):
     """Allow access only to authenticated, unlocked users with active account status.
 
@@ -44,6 +46,7 @@ class IsActiveCustomer(permissions.BasePermission):
 
     message = "An active, unlocked authenticated account is required for cart and wishlist operations."
 
+    # Permission Check
     def has_permission(self, request, view) -> bool:
         user = getattr(request, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):

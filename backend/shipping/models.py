@@ -19,9 +19,11 @@ from __future__ import annotations
 from decimal import Decimal
 import hashlib
 import re
+from uuid import uuid4
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, RegexValidator
 from django.db import connection, models, transaction
 from django.db.models import F, Q, Value
 from django.db.models.functions import Lower, Replace, Trim, Upper
@@ -32,6 +34,7 @@ from core.models import BaseModel
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 
 
+# Normalize Code
 def _normalize_code(raw: str | None) -> str:
     """Normalize stable slug/code identifiers using lowercase underscores."""
     if not raw:
@@ -39,6 +42,7 @@ def _normalize_code(raw: str | None) -> str:
     return raw.strip().lower().replace("-", "_")
 
 
+# Normalize Text
 def _normalize_text(raw: str | None) -> str:
     """Trim surrounding whitespace cleanly on character fields."""
     if raw is None:
@@ -46,6 +50,7 @@ def _normalize_text(raw: str | None) -> str:
     return raw.strip()
 
 
+# Normalize Postal
 def _normalize_postal(raw: str | None) -> str:
     """Trim and uppercase postal codes while collapsing interior runs and preserving leading zeros."""
     if not raw:
@@ -53,6 +58,7 @@ def _normalize_postal(raw: str | None) -> str:
     return " ".join(raw.strip().upper().split())
 
 
+# Ranges Overlap
 def _ranges_overlap(
     start_a: Decimal,
     end_a: Decimal | None,
@@ -70,6 +76,7 @@ def _ranges_overlap(
 _SHIPPING_ADVISORY_NAMESPACE = 1296913200  # "MMSP" -> MindManthan Shipping
 
 
+# Acquire Rule Scope Lock
 def _acquire_rule_scope_lock(country: str, state: str, city: str) -> None:
     """Serialize concurrent POSTAL_RANGE inserts/updates within a regional scope on PostgreSQL."""
     if connection.vendor != "postgresql":
@@ -84,6 +91,7 @@ def _acquire_rule_scope_lock(country: str, state: str, city: str) -> None:
         )
 
 
+# Delivery Serviceability Zone Definition
 class ShippingZone(BaseModel):
     """Named delivery region evaluated deterministically by priority and rule specificity."""
 
@@ -130,6 +138,7 @@ class ShippingZone(BaseModel):
             models.Index(fields=["is_active", "priority"], name="ship_zone_act_prio_idx"),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
         self.name = _normalize_text(self.name)
@@ -143,6 +152,7 @@ class ShippingZone(BaseModel):
         if not self.code:
             raise ValidationError({"code": "Shipping zone code is required."})
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
@@ -151,6 +161,7 @@ class ShippingZone(BaseModel):
         return f"{self.name} [{self.code}]"
 
 
+# Shipping Zone Rule
 class ShippingZoneRule(BaseModel):
     """Geographic and postal matching rule assigning or excluding destinations for a ShippingZone."""
 
@@ -325,6 +336,7 @@ class ShippingZoneRule(BaseModel):
             ),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
 
@@ -469,6 +481,7 @@ class ShippingZoneRule(BaseModel):
                     }
                 )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             if self.country:
@@ -488,6 +501,7 @@ class ShippingZoneRule(BaseModel):
         return f"{self.zone.code} | {mode} {self.match_type}: {target}"
 
 
+# Shipping Method & COD Configuration
 class ShippingMethod(BaseModel):
     """Configurable delivery tier (e.g., Standard, Express, Same-Day) with optional tax policy."""
 
@@ -577,6 +591,7 @@ class ShippingMethod(BaseModel):
             models.Index(fields=["is_active", "display_order"], name="ship_meth_act_order_idx"),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
         self.name = _normalize_text(self.name)
@@ -625,6 +640,7 @@ class ShippingMethod(BaseModel):
                         {"tax_rate": "Inactive tax rates cannot be assigned to shipping methods."}
                     )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             if self.tax_rate_id:
@@ -642,6 +658,7 @@ class ShippingMethod(BaseModel):
         return f"{self.name} [{self.code}]"
 
 
+# Weight / Value Shipping Rate Rule
 class ShippingRate(BaseModel):
     """Zone- and method-scoped configurable shipping rate supporting FLAT and half-open [min, max) slabs.
 
@@ -816,6 +833,7 @@ class ShippingRate(BaseModel):
             ),
         ]
 
+    # Model Validation
     def clean(self) -> None:
         super().clean()
 
@@ -921,6 +939,7 @@ class ShippingRate(BaseModel):
                     }
                 )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             # Canonical lock order: StoreConfig -> ShippingZone -> ShippingMethod -> ShippingRate
@@ -956,3 +975,428 @@ class ShippingRate(BaseModel):
             f"{self.zone.code} / {self.shipping_method.code} "
             f"[{self.currency} {self.rate_type}: {self.base_charge}]"
         )
+
+
+# ---------------------------------------------------------------------------
+# Marketplace Shipments, Items & Append-Only Tracking Events (MV-1F.13B)
+# ---------------------------------------------------------------------------
+
+# Generate Shipment Number
+def generate_shipment_number() -> str:
+    return f"SHP-{uuid4().hex.upper()}"
+
+
+# Shipment Status
+class ShipmentStatus(models.TextChoices):
+    CREATED = "CREATED", "Created"
+    READY_TO_SHIP = "READY_TO_SHIP", "Ready to Ship"
+    PICKED_UP = "PICKED_UP", "Picked Up"
+    IN_TRANSIT = "IN_TRANSIT", "In Transit"
+    OUT_FOR_DELIVERY = "OUT_FOR_DELIVERY", "Out for Delivery"
+    DELIVERED = "DELIVERED", "Delivered"
+    FAILED_ATTEMPT = "FAILED_ATTEMPT", "Failed Attempt"
+    RTO_INITIATED = "RTO_INITIATED", "RTO Initiated"
+    RTO_DELIVERED = "RTO_DELIVERED", "RTO Delivered"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+# Shipment Event Source
+class ShipmentEventSource(models.TextChoices):
+    INTERNAL = "INTERNAL", "Internal"
+    MANUAL = "MANUAL", "Manual"
+    CARRIER_API = "CARRIER_API", "Carrier API"
+
+
+_SHIPMENT_HEX64 = RegexValidator(r"\A[0-9a-f]{64}\Z", "Expected a lowercase SHA-256 hex digest.")
+
+
+# Partial / Full Vendor Suborder Shipment
+class Shipment(BaseModel):
+    """Fulfillment shipment belonging to one marketplace VendorSubOrder and its Warehouse.
+
+    Supports partial shipments (multiple Shipment rows per VendorSubOrder).
+    Tracking metadata is provider-neutral: ``tracking_verified`` is strictly
+    False for manual entries and may only be True for ``CARRIER_API`` sources.
+    """
+
+    Status = ShipmentStatus
+    EventSource = ShipmentEventSource
+
+    suborder = models.ForeignKey(
+        "orders.VendorSubOrder",
+        on_delete=models.PROTECT,
+        related_name="shipments",
+        db_index=False,
+    )
+    warehouse = models.ForeignKey(
+        "warehouses.Warehouse",
+        on_delete=models.PROTECT,
+        related_name="shipments",
+        db_index=False,
+    )
+    shipment_number = models.CharField(
+        max_length=50,
+        unique=True,
+        default=generate_shipment_number,
+        editable=False,
+    )
+    idempotency_key = models.CharField(max_length=128)
+    request_fingerprint = models.CharField(max_length=64, validators=[_SHIPMENT_HEX64])
+    status = models.CharField(
+        max_length=24,
+        choices=ShipmentStatus.choices,
+        default=ShipmentStatus.CREATED,
+    )
+    carrier_code = models.CharField(max_length=64, blank=True, default="")
+    awb_number = models.CharField(max_length=100, blank=True, default="")
+    tracking_verified = models.BooleanField(default=False)
+    tracking_source = models.CharField(
+        max_length=24,
+        choices=ShipmentEventSource.choices,
+        blank=True,
+        default="",
+    )
+    shipping_snapshot = models.JSONField(default=dict, blank=True)
+    tracking_snapshot = models.JSONField(default=dict, blank=True)
+
+    ready_at = models.DateTimeField(null=True, blank=True)
+    picked_up_at = models.DateTimeField(null=True, blank=True)
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    rto_initiated_at = models.DateTimeField(null=True, blank=True)
+    rto_delivered_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reason = models.CharField(max_length=255, blank=True, default="")
+
+    _mutable_fields = frozenset({
+        "status",
+        "carrier_code",
+        "awb_number",
+        "tracking_verified",
+        "tracking_source",
+        "tracking_snapshot",
+        "ready_at",
+        "picked_up_at",
+        "shipped_at",
+        "delivered_at",
+        "rto_initiated_at",
+        "rto_delivered_at",
+        "cancelled_at",
+        "cancellation_reason",
+        "updated_at",
+    })
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["suborder", "status", "-created_at"], name="ship_shp_sub_st_idx"),
+            models.Index(fields=["warehouse", "status"], name="ship_shp_wh_st_idx"),
+            models.Index(fields=["status", "-created_at"], name="ship_shp_st_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["suborder", "idempotency_key"],
+                name="ship_shp_sub_idem_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["carrier_code", "awb_number"],
+                condition=~Q(carrier_code="") & ~Q(awb_number=""),
+                name="ship_shp_carrier_awb_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=ShipmentStatus.values),
+                name="ship_shp_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(tracking_source="") | Q(tracking_source__in=ShipmentEventSource.values),
+                name="ship_shp_valid_track_src",
+            ),
+            models.CheckConstraint(
+                condition=~Q(shipment_number="") & ~Q(idempotency_key="") & ~Q(request_fingerprint=""),
+                name="ship_shp_identity_present",
+            ),
+            models.CheckConstraint(
+                condition=(Q(carrier_code="") & Q(awb_number=""))
+                | (~Q(carrier_code="") & ~Q(awb_number="")),
+                name="ship_shp_carrier_awb_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(carrier_code="") | Q(carrier_code=Lower(Trim("carrier_code"))),
+                name="ship_shp_carrier_norm",
+            ),
+            models.CheckConstraint(
+                condition=Q(awb_number="") | Q(awb_number=Upper(Trim("awb_number"))),
+                name="ship_shp_awb_norm",
+            ),
+            models.CheckConstraint(
+                condition=Q(tracking_verified=False) | Q(tracking_source="CARRIER_API"),
+                name="ship_shp_verified_src_chk",
+            ),
+        ]
+
+    # Model Validation
+    def clean(self) -> None:
+        super().clean()
+        self.carrier_code = (self.carrier_code or "").strip().lower()
+        self.awb_number = (self.awb_number or "").strip().upper()
+        self.cancellation_reason = (self.cancellation_reason or "").strip()
+        if not isinstance(self.shipping_snapshot, dict):
+            raise ValidationError({"shipping_snapshot": "Expected a JSON object."})
+        if not isinstance(self.tracking_snapshot, dict):
+            raise ValidationError({"tracking_snapshot": "Expected a JSON object."})
+        if bool(self.carrier_code) != bool(self.awb_number):
+            raise ValidationError({"awb_number": "carrier_code and awb_number must be provided together."})
+        if self.tracking_verified and self.tracking_source != ShipmentEventSource.CARRIER_API:
+            raise ValidationError({"tracking_verified": "Only CARRIER_API tracking may be marked verified."})
+        if self._state.adding:
+            self.idempotency_key = (self.idempotency_key or "").strip()
+            if not self.idempotency_key:
+                raise ValidationError({"idempotency_key": "An idempotency key is required."})
+        else:
+            fields = [f.attname for f in self._meta.concrete_fields if f.name not in self._mutable_fields]
+            stored = type(self).objects.values(*fields).get(pk=self.pk)
+            changed = [k for k in fields if stored[k] != getattr(self, k)]
+            if changed:
+                raise ValidationError({k: "Shipment identity and snapshots are immutable." for k in changed})
+
+    # Save Enforcement
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        if not self._state.adding:
+            fields = kwargs.get("update_fields")
+            if fields is not None:
+                fields = set(fields)
+                if not fields.issubset(self._mutable_fields):
+                    raise ValidationError("Only shipment lifecycle and tracking fields can be updated.")
+                kwargs["update_fields"] = fields | {"updated_at"}
+        super().save(*args, **kwargs)
+
+    # Delete Enforcement
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Cancel a shipment instead of deleting it.")
+
+    def __str__(self) -> str:
+        return self.shipment_number
+
+
+# Shipment Item Allocation
+class ShipmentItem(BaseModel):
+    """Immutable partial/full allocation of one OrderItem to a Shipment."""
+
+    shipment = models.ForeignKey(
+        Shipment,
+        on_delete=models.PROTECT,
+        related_name="items",
+        db_index=False,
+    )
+    order_item = models.ForeignKey(
+        "orders.OrderItem",
+        on_delete=models.PROTECT,
+        related_name="shipment_items",
+        db_index=False,
+    )
+    quantity = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["order_item"], name="ship_item_ord_idx"),
+            models.Index(fields=["shipment"], name="ship_item_shp_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["shipment", "order_item"],
+                name="ship_item_uniq_shp_ord",
+            ),
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1),
+                name="ship_item_pos_qty",
+            ),
+        ]
+
+    # Model Validation
+    def clean(self) -> None:
+        super().clean()
+        if not isinstance(self.quantity, int) or self.quantity < 1:
+            raise ValidationError({"quantity": "Quantity must be a positive integer."})
+
+    # Save Enforcement
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Shipment items are immutable.")
+        self.full_clean()
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    # Delete Enforcement
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Shipment items cannot be deleted.")
+
+    def __str__(self) -> str:
+        return f"{self.shipment_id}:{self.order_item_id} x {self.quantity}"
+
+
+# Append-Only Shipment Tracking History
+class ShipmentEvent(BaseModel):
+    """Append-only operational, manual, or future carrier-verified tracking event."""
+
+    shipment = models.ForeignKey(
+        Shipment,
+        on_delete=models.PROTECT,
+        related_name="events",
+        db_index=False,
+    )
+    previous_status = models.CharField(
+        max_length=24,
+        choices=ShipmentStatus.choices,
+        null=True,
+        blank=True,
+    )
+    new_status = models.CharField(max_length=24, choices=ShipmentStatus.choices)
+    event_source = models.CharField(max_length=24, choices=ShipmentEventSource.choices)
+    provider_event_id = models.CharField(max_length=128, blank=True, default="")
+    carrier_verified = models.BooleanField(default=False)
+    occurred_at = models.DateTimeField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="shipment_events",
+    )
+    reason = models.CharField(max_length=255, blank=True, default="")
+    location = models.CharField(max_length=160, blank=True, default="")
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["occurred_at", "recorded_at", "id"]
+        indexes = [
+            models.Index(fields=["shipment", "occurred_at", "id"], name="ship_evt_timeline_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(new_status__in=ShipmentStatus.values)
+                & (
+                    Q(previous_status__isnull=True)
+                    | Q(previous_status__in=ShipmentStatus.values)
+                ),
+                name="ship_evt_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(event_source__in=ShipmentEventSource.values),
+                name="ship_evt_valid_source",
+            ),
+            models.CheckConstraint(
+                condition=Q(carrier_verified=False) | Q(event_source="CARRIER_API"),
+                name="ship_evt_verified_src_chk",
+            ),
+            models.UniqueConstraint(
+                fields=["shipment", "provider_event_id"],
+                condition=~Q(provider_event_id=""),
+                name="ship_evt_prov_dedup_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["shipment"],
+                condition=Q(previous_status__isnull=True),
+                name="ship_evt_one_initial",
+            ),
+        ]
+
+    # Model Validation
+    def clean(self) -> None:
+        super().clean()
+        self.provider_event_id = (self.provider_event_id or "").strip()
+        self.reason = (self.reason or "").strip()
+        self.location = (self.location or "").strip()
+        if not isinstance(self.metadata, dict):
+            raise ValidationError({"metadata": "Expected a JSON object."})
+        if self.carrier_verified and self.event_source != ShipmentEventSource.CARRIER_API:
+            raise ValidationError({"carrier_verified": "Only CARRIER_API events may be marked carrier_verified."})
+
+    # Save Enforcement
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Shipment events are append-only.")
+        self.full_clean()
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    # Delete Enforcement
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Shipment events cannot be deleted.")
+
+    def __str__(self) -> str:
+        return f"{self.shipment_id}: {self.previous_status}->{self.new_status} [{self.event_source}]"
+
+# Courier Evidence
+class CourierEvidence(BaseModel):
+    class Meta:
+        abstract = True
+
+    # Save Enforcement
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Courier evidence is immutable.")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    # Delete Enforcement
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Courier evidence cannot be deleted.")
+
+
+# Courier Pickup Reference
+class CourierPickupReference(CourierEvidence):
+    """Confirmed Shiprocket pickup identity scoped to an account and warehouse."""
+
+    warehouse = models.ForeignKey("warehouses.Warehouse", models.PROTECT)
+    account = models.SlugField(max_length=64)
+    provider_pickup_id = models.PositiveBigIntegerField()
+    pickup_location = models.CharField(max_length=128)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "warehouse"], name="ship_pickup_account_wh"),
+            models.UniqueConstraint(fields=["account", "provider_pickup_id"], name="ship_pickup_remote_uniq"),
+            models.CheckConstraint(condition=Q(provider_pickup_id__gt=0, pickup_location__regex=r"\S"),
+                                   name="ship_pickup_ref_shape"),
+        ]
+
+
+# Courier Shipment Link
+class CourierShipmentLink(CourierEvidence):
+    shipment = models.OneToOneField(Shipment, models.PROTECT, related_name="courier_link")
+    pickup = models.ForeignKey(CourierPickupReference, models.PROTECT)
+    provider_order_id = models.PositiveBigIntegerField()
+    provider_shipment_id = models.PositiveBigIntegerField()
+    awb = models.CharField(max_length=100, unique=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT)
+    label_sha256 = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider_shipment_id"], name="ship_link_remote_uniq"),
+            models.CheckConstraint(condition=Q(provider_order_id__gt=0, provider_shipment_id__gt=0,
+                                               awb__regex=r"^[A-Z0-9][A-Z0-9-]{2,99}$")
+                                   & (Q(label_sha256="") | Q(label_sha256__regex=r"^[0-9a-f]{64}$")),
+                                   name="ship_link_shape"),
+        ]
+
+
+# Courier Tracking Notice
+class CourierTrackingNotice(CourierEvidence):
+    """The normalized subset of an authenticated Shiprocket notice."""
+
+    link = models.ForeignKey(CourierShipmentLink, models.PROTECT, related_name="notices")
+    provider_sent_at = models.DateTimeField()
+    occurred_at = models.DateTimeField()
+    status_id = models.PositiveSmallIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["link", "provider_sent_at"], name="ship_notice_replay_uniq"),
+            models.CheckConstraint(condition=Q(status_id__gt=0, occurred_at__lte=F("provider_sent_at")),
+                                   name="ship_notice_shape"),
+        ]
+        indexes = [models.Index(fields=["link", "occurred_at", "id"], name="ship_notice_timeline")]

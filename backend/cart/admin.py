@@ -19,6 +19,7 @@ from django.utils.html import format_html
 from cart.models import Cart, CartItem, Wishlist, WishlistItem
 
 
+# Admin Change Link
 def _admin_change_link(obj, label: str | None = None) -> str:
     """Build a safe HTML link to a related object's Django Admin change page."""
     if obj is None:
@@ -34,6 +35,7 @@ def _admin_change_link(obj, label: str | None = None) -> str:
     return format_html('<a href="{}">{}</a>', url, display_text)
 
 
+# Read Only Inspection Admin Mixin
 class ReadOnlyInspectionAdminMixin:
     """Restrict Django Admin to safe, permission-checked read-only inspection."""
 
@@ -52,6 +54,7 @@ class ReadOnlyInspectionAdminMixin:
         return actions
 
 
+# Cart Item Inline
 class CartItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
     """Read-only inline view of Cart lines inside CartAdmin."""
 
@@ -69,6 +72,7 @@ class CartItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
     can_delete = False
     show_change_link = True
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()
@@ -92,6 +96,7 @@ class CartItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
         )
 
 
+# Wishlist Item Inline
 class WishlistItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
     """Read-only inline view of Wishlist entries inside WishlistAdmin."""
 
@@ -108,6 +113,7 @@ class WishlistItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
     can_delete = False
     show_change_link = True
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()
@@ -131,6 +137,7 @@ class WishlistItemInline(ReadOnlyInspectionAdminMixin, admin.TabularInline):
         )
 
 
+# Cart Admin
 @admin.register(Cart)
 class CartAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     """Read-only admin inspection view for persistent customer Carts."""
@@ -161,6 +168,7 @@ class CartAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     inlines = (CartItemInline,)
     ordering = ("-updated_at",)
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()
@@ -178,6 +186,7 @@ class CartAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
         return getattr(obj, "_item_count", obj.items.count())
 
 
+# Cart Item Admin
 @admin.register(CartItem)
 class CartItemAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     """Read-only admin inspection view for Cart line items."""
@@ -215,6 +224,7 @@ class CartItemAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     fields = readonly_fields
     ordering = ("-updated_at", "id")
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()
@@ -246,6 +256,7 @@ class CartItemAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
         )
 
 
+# Wishlist Admin
 @admin.register(Wishlist)
 class WishlistAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     """Read-only admin inspection view for persistent customer Wishlists."""
@@ -276,6 +287,7 @@ class WishlistAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     inlines = (WishlistItemInline,)
     ordering = ("-updated_at",)
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()
@@ -293,6 +305,7 @@ class WishlistAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
         return getattr(obj, "_item_count", obj.items.count())
 
 
+# Wishlist Item Admin
 @admin.register(WishlistItem)
 class WishlistItemAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     """Read-only admin inspection view for Wishlist entries."""
@@ -328,6 +341,7 @@ class WishlistItemAdmin(ReadOnlyInspectionAdminMixin, admin.ModelAdmin):
     fields = readonly_fields
     ordering = ("-created_at", "id")
 
+    # Filter Queryset
     def get_queryset(self, request):
         return (
             super()

@@ -114,6 +114,21 @@ MODULE_PERMISSIONS = [
     ("catalog", "product.update", "Update Products", "update"),
     ("catalog", "product.delete", "Delete Products", "delete"),
     ("catalog", "category.manage", "Manage Categories", "manage"),
+    # Vendor Offer Moderation & Pricing (explicitly provisioned; excluded from prefix auto-grants)
+    ("catalog", "offer.view", "View Vendor Offers (Admin)", "view"),
+    ("catalog", "offer.view_history", "View Vendor Offer History (Admin)", "view"),
+    ("catalog", "offer.review", "Review Vendor Offers (Legacy Combined)", "manage"),
+    ("catalog", "offer.approve", "Approve Vendor Offers", "approve"),
+    ("catalog", "offer.reject", "Reject Vendor Offers", "reject"),
+    ("catalog", "offer.suspend", "Suspend Vendor Offers", "suspend"),
+    ("catalog", "offer.unsuspend", "Unsuspend Vendor Offers", "unsuspend"),
+    ("catalog", "offer.pricing.view", "View Vendor Offer Pricing (Admin)", "view"),
+    ("catalog", "offer.pricing.manage", "Manage Vendor Offer Pricing (Admin)", "manage"),
+
+    # Vendor Offer Inventory (explicitly provisioned; excluded from prefix auto-grants)
+    ("inventory", "offer.view", "View Vendor Offer Inventory (Admin)", "view"),
+    ("inventory", "offer.manage", "Manage Vendor Offer Inventory (Admin)", "manage"),
+    ("inventory", "offer.reserve", "Reserve Vendor Offer Stock (Internal)", "reserve"),
 
     # Pricing
     ("pricing", "price_list.view", "View Price Lists", "view"),
@@ -123,13 +138,81 @@ MODULE_PERMISSIONS = [
     ("inventory", "stock.view", "View Stock Levels", "view"),
     ("inventory", "stock.update", "Update Stock Levels", "update"),
     ("warehouses", "warehouse.manage", "Manage Warehouses", "manage"),
+    # Vendor & Warehouse Administration (explicitly provisioned; excluded from prefix auto-grants)
+    ("vendors", "view", "View Vendors (Admin)", "view"),
+    ("vendors", "activate", "Activate or Reactivate Vendors (Admin)", "activate"),
+    ("vendors", "suspend", "Suspend Vendors (Admin)", "suspend"),
+    ("vendors", "close", "Close Vendors (Admin)", "close"),
+    ("vendors", "review_kyc", "Review Vendor KYC (Admin)", "review"),
+    ("vendors", "verify_document", "Verify or Reject Vendor Documents (Admin)", "verify"),
+    ("vendors", "verify_bank", "Verify or Reject Vendor Bank Accounts (Admin)", "verify"),
+    ("vendors", "reveal_kyc", "Reveal Masked Vendor KYC (Admin)", "reveal"),
+    ("vendors", "reveal_bank", "Reveal Masked Vendor Bank Details (Admin)", "reveal"),
+    ("vendors", "dispose_evidence", "Dispose Vendor Evidence (Admin)", "dispose"),
+    ("warehouses", "approve", "Approve or Reject Vendor Warehouses (Admin)", "approve"),
+    ("warehouses", "reveal_contact", "Reveal Masked Warehouse Contact (Admin)", "reveal"),
+    ("warehouses", "reveal_address", "Reveal Masked Warehouse Address (Admin)", "reveal"),
+
+    # Shared Secure Media Infrastructure (SPA-12B; excluded from prefix auto-grants)
+    ("media", "asset.view", "View Media Asset Metadata (Admin)", "view"),
+    ("media", "asset.manage", "Manage Media Asset Lifecycle (Admin)", "manage"),
+    ("media", "private.view", "Authorize Private Media Access (Admin)", "view"),
+    ("media", "cleanup.run", "Execute Orphan Media Cleanup (Admin)", "manage"),
 
     # Orders & Payments
+    ("orders", "return.view", "View Marketplace Returns", "view"),
+    ("orders", "return.review", "Start Return Review", "review"),
+    ("orders", "return.approve", "Approve Return Quantities", "approve"),
+    ("orders", "return.reject", "Reject Returns", "reject"),
+    ("orders", "return.pickup", "Manage Reverse Pickups", "pickup"),
+    ("orders", "return.inspect", "Inspect Returned Items", "inspect"),
+    ("orders", "return.evidence.view", "View Private Return Evidence", "view"),
+    ("support", "ticket.view", "Read Support Tickets", "view"),
+    ("support", "ticket.reply", "Reply to Support Tickets", "manage"),
+    ("support", "ticket.manage", "Change Support Ticket Status", "manage"),
+    ("support", "attachment.view", "Read Support Ticket Attachments", "view"),
+
+    # Contact Us Inquiries (FE-1D)
+    ("content", "contact.view", "View Contact Inquiries", "view"),
+    ("content", "contact.manage", "Manage Contact Inquiry Status", "manage"),
+
+    # Gift Cards Administration (FE-1F Phase 3)
+    ("gift_cards", "card.view", "View Gift Cards and Purchases (Admin)", "view"),
+    ("gift_cards", "card.manage", "Suspend or Reactivate Gift Cards (Admin)", "manage"),
+    ("gift_cards", "reconciliation.view", "View Gift Card Reconciliation and Stats (Admin)", "view"),
+    ("finance", "journal.read", "View Own Seller Journal", "view"),
+    ("finance", "ledger.view", "View Seller Finance Ledger", "view"),
+    ("finance", "balance.read", "Read Own Recorded Ledger Balances", "view"),
+    ("finance", "balance.view", "Read Seller Recorded Ledger Balances", "view"),
+    ("finance", "balance.classify", "Record Approved Ledger Account Classifications", "manage"),
+    ("finance", "settlement.read", "Read Own Settlement Evidence", "view"),
+    ("finance", "settlement.view", "Read Seller Settlement Evidence", "view"),
+    ("finance", "settlement.prepare", "Prepare Seller Settlement Drafts", "manage"),
+    ("finance", "settlement.review", "Review or Cancel Seller Settlement Drafts", "manage"),
+    ("finance", "payout.read", "Read Own Payout Evidence", "view"),
+    ("finance", "payout.view", "Read Seller Payout Evidence", "view"),
+    ("finance", "payout.prepare", "Prepare Seller Payout Evidence", "manage"),
+    ("finance", "payout.evidence.record", "Record Payout Trace Evidence", "manage"),
+    ("finance", "statement.read", "Read Own Ledger Statements", "view"),
+    ("finance", "statement.view", "Read Seller Ledger Statements", "view"),
+    ("finance", "statement.download", "Download Own Ledger Statements", "view"),
+    ("finance", "statement.export", "Export Seller Ledger Statements", "view"),
+    ("finance", "rule.manage", "Record Draft Commission Terms", "manage"),
+    ("orders", "return.financial.view", "View Historical Return Finances", "view"),
+    ("orders", "invoice.view", "View Marketplace Invoices", "view"),
+    ("orders", "invoice.manage", "Prepare Marketplace Invoice Drafts", "manage"),
     ("orders", "order.view", "View Orders", "view"),
     ("orders", "order.update", "Update Orders", "update"),
     ("orders", "order.cancel", "Cancel Orders", "cancel"),
     ("orders", "order.refund", "Process Refunds", "refund"),
+    ("orders", "marketplace.view", "View Marketplace Parent Orders (Admin)", "view"),
+    ("orders", "marketplace.cancel", "Cancel Marketplace Parent Orders (Admin)", "cancel"),
+    ("orders", "suborder.view", "View Marketplace Vendor Suborders", "view"),
+    ("orders", "suborder.manage", "Manage Marketplace Vendor Suborders", "manage"),
+    ("orders", "suborder.cancel", "Cancel Marketplace Vendor Suborders", "cancel"),
     ("payments", "payment.view", "View Payments", "view"),
+    ("payments", "marketplace.view", "View Marketplace Payments (Admin)", "view"),
+    ("payments", "marketplace.reconcile", "Reconcile Marketplace Payments (Admin)", "reconcile"),
     ("payments", "transaction.view", "View Payment Transactions", "view"),
     ("payments", "transaction.reconcile", "Review Payment Reconciliation", "reconcile"),
     ("payments", "cod.view", "View COD Collections", "view"),
@@ -148,6 +231,8 @@ MODULE_PERMISSIONS = [
     # Shipping
     ("shipping", "shipment.view", "View Shipments", "view"),
     ("shipping", "shipment.manage", "Manage Shipments", "manage"),
+    ("shipping", "shipment.track", "Update Marketplace Shipment Tracking", "track"),
+    ("shipping", "shipment.cancel", "Cancel Marketplace Shipments", "cancel"),
     ("shipping", "delivery.update", "Update Delivery Status", "update"),
 
     *[
@@ -166,16 +251,22 @@ MODULE_PERMISSIONS = [
     # Marketing & Promotions
     ("promotions", "coupon.view", "View Coupons", "view"),
     ("promotions", "coupon.manage", "Manage Coupons", "manage"),
+    ("promotions", "marketplace.view", "View Marketplace Promotions (Admin)", "view"),
+    ("promotions", "marketplace.manage", "Manage Marketplace Promotions (Admin)", "manage"),
 
     # Reports
+    ("reviews", "admin.view", "View Marketplace Product Reviews", "view"),
+    ("reviews", "admin.moderate", "Moderate Marketplace Product Reviews", "moderate"),
     ("reports", "sales.view", "View Sales Reports", "view"),
     ("reports", "export.run", "Run Analytics Exports", "export"),
 ]
 
 
+# Command
 class Command(BaseCommand):
     help = "Idempotently seeds MindManthan system roles, permissions, and role mappings."
 
+    # Command Execution
     @transaction.atomic
     def handle(self, *args, **options):
         self.stdout.write(self.style.NOTICE("Seeding dynamic RBAC permissions and system roles..."))
@@ -184,8 +275,12 @@ class Command(BaseCommand):
         permissions_dict = {}
         for module, action_key, name, action in MODULE_PERMISSIONS:
             code = f"{module}.{action_key}"
-            # Never reactivate a deliberately disabled financial permission.
-            sync = Permission.objects.get_or_create if module == "payments" else Permission.objects.update_or_create
+            # Never reactivate a deliberately disabled financial or sensitive vendor/warehouse permission.
+            sensitive_perm = (
+                module in ("payments", "reviews", "vendors", "media", "finance", "support", "gift_cards")
+                or code.startswith(("orders.return.", "warehouses.approve", "warehouses.reveal_", "content.contact."))
+            )
+            sync = Permission.objects.get_or_create if sensitive_perm else Permission.objects.update_or_create
             perm, created = sync(
                 code=code,
                 defaults={
@@ -217,8 +312,32 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Synchronized {len(roles_dict)} system roles."))
 
         # 3. Role-Permission Mappings (Idempotent)
-        # Financial access is explicitly provisioned outside this seed. Keep existing grants.
-        all_perm_codes = {code for code in permissions_dict if not code.startswith("payments.")}
+        # Financial, offer-moderation, offer-inventory, and marketplace-order permissions
+        # are excluded from automatic role prefixes.
+        all_perm_codes = {
+            code for code in permissions_dict
+            if not code.startswith((
+                "payments.",
+                "finance.",
+                "support.",
+                "reviews.",
+                "catalog.offer.",
+                "inventory.offer.",
+                "orders.suborder.",
+                "orders.invoice.",
+                "orders.return.",
+                "orders.marketplace.",
+                "shipping.shipment.track",
+                "shipping.shipment.cancel",
+                "promotions.marketplace.",
+                "vendors.",
+                "warehouses.approve",
+                "warehouses.reveal_",
+                "content.contact.",
+                "gift_cards.",
+                "media.",
+            ))
+        }
 
         ROLE_MAPPINGS = {
             "store_owner": all_perm_codes,

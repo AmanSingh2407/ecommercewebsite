@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 # Views for Integrations & Adapters
 
 
+# Integrations Index Endpoint
 @extend_schema(exclude=True)
 class IntegrationsIndexView(APIView):
     """
@@ -13,6 +14,7 @@ class IntegrationsIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "integrations",

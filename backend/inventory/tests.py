@@ -67,6 +67,7 @@ def _make_catalog_fixture(prefix: str = "inv"):
     return category, brand, simple_product, variant_product, variant_a, variant_b
 
 
+# Inventory Models Test Case
 class InventoryModelsTestCase(TestCase):
     """Tests for Inventory, StockMovement, and StockReservation model rules and invariants."""
 
@@ -278,6 +279,7 @@ class InventoryModelsTestCase(TestCase):
             res.delete()
 
 
+# Inventory Services Test Case
 class InventoryServicesTestCase(TestCase):
     """Tests for Workflows A-G, rollback atomicity, expiry, and tracking/inactive policies."""
 
@@ -792,6 +794,7 @@ class InventoryServicesTestCase(TestCase):
         self.assertEqual(inv_var_b.quantity, 8)
 
 
+# Inventory API Test Case
 class InventoryAPITestCase(TestCase):
     """Tests for REST API endpoints, RBAC enforcement, public availability, search/filter/pagination."""
 
@@ -1144,6 +1147,7 @@ class InventoryAPITestCase(TestCase):
         self.assertNotIn(str(inv.pk), out_ids)
 
 
+# Inventory Admin Test Case
 class InventoryAdminTestCase(TestCase):
     """Tests ensuring Django Admin routes mutations through services and blocks unsafe edits/deletes."""
 

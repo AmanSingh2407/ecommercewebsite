@@ -52,6 +52,7 @@ _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 # Domain Exceptions
 
 
+# Shipping Error
 class ShippingError(ValidationError):
     """Base domain exception for Shipping calculation and validation errors."""
 
@@ -63,6 +64,7 @@ class ShippingError(ValidationError):
         self.error_code = code or self.default_code
 
 
+# Invalid Destination Error
 class InvalidDestinationError(ShippingError):
     """Raised when destination address fields are missing, malformed, or non-string."""
 
@@ -70,6 +72,7 @@ class InvalidDestinationError(ShippingError):
     http_status = 400
 
 
+# Unserviceable Destination Error
 class UnserviceableDestinationError(ShippingError):
     """Raised when no active zone covers a destination or an explicit exclusion rejects it."""
 
@@ -77,6 +80,7 @@ class UnserviceableDestinationError(ShippingError):
     http_status = 400
 
 
+# Shipping Method Unavailable Error
 class ShippingMethodUnavailableError(ShippingError):
     """Raised when a requested shipping method does not exist, is inactive, or has no active rate."""
 
@@ -84,6 +88,7 @@ class ShippingMethodUnavailableError(ShippingError):
     http_status = 400
 
 
+# Shipping Rate Unavailable Error
 class ShippingRateUnavailableError(ShippingError):
     """Raised when no active shipping rate matches the zone, currency, and order subtotal."""
 
@@ -91,6 +96,7 @@ class ShippingRateUnavailableError(ShippingError):
     http_status = 400
 
 
+# Ambiguous Shipping Configuration Error
 class AmbiguousShippingConfigurationError(ShippingError):
     """Raised when conflicting active shipping rates or invalid StoreConfig rows are detected."""
 
@@ -98,6 +104,7 @@ class AmbiguousShippingConfigurationError(ShippingError):
     http_status = 409
 
 
+# COD Unavailable Error
 class CodUnavailableError(ShippingError):
     """Raised when Cash on Delivery is requested but blocked by store, rule, method, or rate policy."""
 
@@ -105,6 +112,7 @@ class CodUnavailableError(ShippingError):
     http_status = 400
 
 
+# Invalid Shipping Currency Error
 class InvalidShippingCurrencyError(ShippingError):
     """Raised when the shipping currency is invalid or disallowed by StoreConfig."""
 
@@ -112,6 +120,7 @@ class InvalidShippingCurrencyError(ShippingError):
     http_status = 400
 
 
+# Invalid Shipping Tax Configuration Error
 class InvalidShippingTaxConfigurationError(ShippingError):
     """Raised when shipping tax configuration or referenced TaxRate is invalid or inactive."""
 
@@ -126,6 +135,7 @@ def _collapse_whitespace(raw: str) -> str:
     return " ".join(raw.strip().split())
 
 
+# Extract UUID Or None
 def _extract_uuid_or_none(value) -> UUID | None:
     if isinstance(value, UUID):
         return value
@@ -137,6 +147,7 @@ def _extract_uuid_or_none(value) -> UUID | None:
         return None
 
 
+# Load Store Shipping Context
 def _load_store_shipping_context() -> dict:
     """Read StoreConfig pricing, currency, and delivery settings safely in one query."""
     configs = list(
@@ -203,11 +214,13 @@ def _load_store_shipping_context() -> dict:
     }
 
 
+# Is COD Enabled
 def is_cod_enabled() -> bool:
     """Store capability only. Destination, method and rate still require a quote."""
     return _load_store_shipping_context()["cod_enabled"]
 
 
+# Resolve Currency
 def _resolve_currency(currency: str | None, *, pricing_settings: dict) -> str:
     if currency is not None and not isinstance(currency, str):
         raise InvalidShippingCurrencyError("Currency must be a string.")
@@ -218,6 +231,7 @@ def _resolve_currency(currency: str | None, *, pricing_settings: dict) -> str:
         raise InvalidShippingCurrencyError(msg) from exc
 
 
+# Validate Eligible Subtotal
 def _validate_eligible_subtotal(eligible_subtotal) -> Decimal:
     try:
         return to_finite_decimal(eligible_subtotal, "eligible_subtotal")
@@ -226,6 +240,7 @@ def _validate_eligible_subtotal(eligible_subtotal) -> Decimal:
         raise ShippingError(msg, code="invalid_eligible_subtotal") from exc
 
 
+# Resolve Destination Arg
 def _resolve_destination_arg(
     *,
     destination: dict | None = None,
@@ -257,6 +272,7 @@ def _resolve_destination_arg(
     )
 
 
+# Match And Score Rule
 def _match_and_score_rule(
     rule: ShippingZoneRule,
     dest: dict[str, str],
@@ -319,6 +335,7 @@ def _match_and_score_rule(
     )
 
 
+# Rate Matches Subtotal
 def _rate_matches_subtotal(rate: ShippingRate, eligible_subtotal: Decimal) -> bool:
     if rate.rate_type == ShippingRate.RateType.FLAT:
         return True
@@ -329,6 +346,7 @@ def _rate_matches_subtotal(rate: ShippingRate, eligible_subtotal: Decimal) -> bo
     return True
 
 
+# Resolve Estimated Days
 def _resolve_estimated_days(
     *,
     shipping_method: ShippingMethod,
@@ -350,6 +368,7 @@ def _resolve_estimated_days(
     return int(shipping_method.estimated_min_days), int(shipping_method.estimated_max_days)
 
 
+# Compute Shipping Charges And Tax
 def _compute_shipping_charges_and_tax(
     *,
     shipping_method: ShippingMethod,
@@ -448,6 +467,7 @@ def _compute_shipping_charges_and_tax(
     }
 
 
+# Evaluate COD Eligibility
 def _evaluate_cod_eligibility(
     *,
     store_cod_enabled: bool,
@@ -470,6 +490,7 @@ def _evaluate_cod_eligibility(
 # Public Shipping Services
 
 
+# Normalize Destination
 def normalize_destination(
     *,
     address=None,
@@ -527,6 +548,7 @@ def normalize_destination(
     return normalized
 
 
+# Resolve Shipping Zone
 def resolve_shipping_zone(
     *,
     destination: dict | None = None,
@@ -605,6 +627,7 @@ def resolve_shipping_zone(
     }
 
 
+# Check Serviceability
 def check_serviceability(
     *,
     destination: dict | None = None,
@@ -633,6 +656,7 @@ def check_serviceability(
     }
 
 
+# Calculate Shipping Rate
 def calculate_shipping_rate(
     *,
     zone,
@@ -735,6 +759,7 @@ def calculate_shipping_rate(
     }
 
 
+# Get Available Shipping Methods
 def get_available_shipping_methods(
     *,
     eligible_subtotal,
@@ -868,6 +893,7 @@ def get_available_shipping_methods(
     }
 
 
+# Destination Shipping Rate & Tax Quote
 def calculate_shipping_quote(
     *,
     shipping_method,

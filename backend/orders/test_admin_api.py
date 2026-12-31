@@ -14,6 +14,7 @@ from inventory.models import StockMovement, StockReservation
 from .tests import Fixtures
 
 
+# Admin Orders API
 class AdminOrdersAPI(Fixtures, APITestCase):
     root = "/api/v1/orders/admin/"
 

@@ -8,7 +8,6 @@ from django.utils.dateparse import parse_date
 
 from catalog.models import (
     AttributeDefinition,
-    AttributeOption,
     Category,
     CategoryAttribute,
     Product,
@@ -17,6 +16,7 @@ from catalog.models import (
 )
 
 
+# Dynamic Attribute Validation Service
 class DynamicAttributeValidationService:
     """
     Central validation service for dynamic JSON attributes of Products and ProductVariants.
@@ -332,6 +332,7 @@ class DynamicAttributeValidationService:
         return value
 
 
+# Load Category Visibility Map
 def load_category_visibility_map() -> dict[UUID, tuple[bool, UUID | None]]:
     """Load category active flags and parent IDs once for O(1) batched ancestry checks."""
     return {
@@ -342,6 +343,7 @@ def load_category_visibility_map() -> dict[UUID, tuple[bool, UUID | None]]:
     }
 
 
+# Get Public Valid Category IDs
 def get_public_valid_category_ids(
     *,
     category_map: dict[UUID, tuple[bool, UUID | None]] | None = None,
@@ -372,6 +374,7 @@ def get_public_valid_category_ids(
     return valid_ids
 
 
+# Validate Catalog Item Visibility
 def validate_catalog_item_visibility(
     product: Product,
     variant: ProductVariant | None = None,

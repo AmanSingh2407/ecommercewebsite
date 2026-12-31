@@ -36,10 +36,12 @@ ERRORS = {
 }
 
 
+# Failure
 def failure(status, code, detail):
     return Response({"error_code": code, "detail": detail}, status=status)
 
 
+# Checkout Endpoint
 class CheckoutView(APIView):
     authentication_classes = [AccountJWTAuthentication]
     permission_classes = [IsAuthenticated, IsActiveCustomer]
@@ -87,6 +89,7 @@ class CheckoutView(APIView):
             raise exceptions.ValidationError("Unexpected query parameters.")
 
 
+# Checkout Index Endpoint
 class CheckoutIndexView(CheckoutView):
     throttle_scope = "checkout_read"
 
@@ -95,11 +98,13 @@ class CheckoutIndexView(CheckoutView):
         description="Read your live cart, saved address summaries and payment capabilities. "
                     "Merge guest items first. Eligibility here is preliminary.",
     )
+    # GET Handler
     def get(self, request):
         result = services.initialize_checkout(user=request.user)
         return Response(CheckoutInitSerializer(result).data)
 
 
+# Checkout Preview Endpoint
 class CheckoutPreviewView(CheckoutView):
     throttle_scope = "checkout_preview"
 
@@ -117,6 +122,7 @@ class CheckoutPreviewView(CheckoutView):
             "payment_method": "ONLINE",
         })],
     )
+    # POST Handler
     def post(self, request):
         serializer = CheckoutPreviewInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

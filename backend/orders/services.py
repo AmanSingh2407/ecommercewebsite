@@ -27,18 +27,22 @@ from shipping.services import ShippingError, calculate_shipping_quote
 from .models import Order, OrderAddress, OrderItem, OrderStatusHistory, OrderStatus as S, PaymentStatus as P
 
 
+# Order Error
 class OrderError(ValidationError):
     """Safe domain failure. Never return nested database errors to a caller."""
 
 
+# Idempotency Conflict
 class IdempotencyConflict(OrderError):
     pass
 
 
+# Invalid Transition
 class InvalidTransition(OrderError):
     pass
 
 
+# Atomic
 def _atomic(operation):
     @wraps(operation)
     def execute(*args, **kwargs):
@@ -56,6 +60,7 @@ def _atomic(operation):
     return execute
 
 
+# Actor
 def _actor(user, *, lock=False):
     if not isinstance(user, User) or not user.is_authenticated or not user.pk:
         raise OrderError("Authentication required.", code="unauthorized")
@@ -65,6 +70,7 @@ def _actor(user, *, lock=False):
     return actor
 
 
+# Addresses
 def _addresses(customer, shipping, billing):
     ids = {shipping, billing}
     owned = {a.pk: a for a in Address.objects.select_for_update()
@@ -74,6 +80,7 @@ def _addresses(customer, shipping, billing):
     return owned[shipping], owned[billing]
 
 
+# Save Address
 def _save_address(order, address, kind):
     fields = ("full_name", "phone", "address_line_1", "address_line_2", "landmark",
               "city", "state", "postal_code", "country")
@@ -81,6 +88,7 @@ def _save_address(order, address, kind):
                                 **{key: getattr(address, key) for key in fields})
 
 
+# Calculate Order Totals
 def calculate_order_totals(summary, quote):
     """Reconcile live Decimal amounts. Discounts are already reflected in payable prices.
     Order shipping and COD components are net of tax regardless of source inclusivity.
@@ -115,11 +123,14 @@ def _target(line):
     return line["product"].pk, line["variant"].pk if line["variant"] else None
 
 
+# Lock Stock
 def _lock_stock(targets):
-    # Inventory writers use the same PK order. Lock only requested targets.
+    # Inventory writers use the same PK order. Lock only legacy targets.
     products = [p for p, v in targets if v is None]
     variants = [v for _, v in targets if v is not None]
     rows = Inventory.objects.select_for_update().filter(
+        offer__isnull=True, warehouse__isnull=True,
+    ).filter(
         Q(product_id__in=products, variant__isnull=True) | Q(variant_id__in=variants)
     ).order_by("pk")
     locked = {(row.product_id, row.variant_id): row for row in rows}
@@ -128,6 +139,7 @@ def _lock_stock(targets):
     return locked
 
 
+# Save Line
 def _save_line(order, line, inventory, price):
     product, variant = line["product"], line["variant"]
     unit = serialize_product_price(price)
@@ -158,6 +170,7 @@ def _save_line(order, line, inventory, price):
     item.save()
 
 
+# Delivery
 def _delivery(method_id, shipping, summary, cod):
     return calculate_shipping_quote(
         shipping_method=method_id, eligible_subtotal=summary["subtotal"], address=shipping,
@@ -165,6 +178,7 @@ def _delivery(method_id, shipping, summary, cod):
     )
 
 
+# Selection
 def _selection(summary, quote):
     """IDs that must still be covered by our locks after rebuilding the live cart."""
     return (
@@ -175,6 +189,7 @@ def _selection(summary, quote):
     )
 
 
+# Lock Selection
 def _lock_selection(summary, quote):
     # Follow catalog writer order (tax -> product -> variant -> price), then delivery.
     lines = summary["items"]
@@ -199,6 +214,7 @@ def _lock_selection(summary, quote):
     return prices, method, _lock_stock([_target(line) for line in lines])
 
 
+# Place Order
 @_atomic
 def place_order(*, user, shipping_address_id, shipping_method_id, payment_method,
                 idempotency_key, billing_address_id=None, customer_note="", quotation_token=None):
@@ -282,6 +298,7 @@ _NEXT = {S.PENDING: S.CONFIRMED, S.CONFIRMED: S.PROCESSING, S.PROCESSING: S.PACK
          S.PACKED: S.SHIPPED, S.SHIPPED: S.DELIVERED}
 
 
+# Coordinate Stock
 def _coordinate_stock(order, target, actor):
     items = list(order.items.order_by("pk"))
     if not items:
@@ -329,6 +346,7 @@ def _coordinate_stock(order, target, actor):
             )
 
 
+# Confirm Online Capture
 def _confirm_online_capture(order, payment, winner):
     """Settlement holds Order -> Payment -> Attempt. Consume inventory in the same transaction."""
     if (not transaction.get_connection().in_atomic_block or order.status != S.PENDING
@@ -349,6 +367,7 @@ def _confirm_online_capture(order, payment, winner):
                                       reason="Verified online payment")
 
 
+# Transition
 @_atomic
 def _transition(order, target, actor, reason, *, customer_only=False):
     actor = _actor(actor) if target != S.EXPIRED else None
@@ -360,6 +379,8 @@ def _transition(order, target, actor, reason, *, customer_only=False):
     if customer_only:
         locked = locked.filter(customer=actor)
     current = locked.get(pk=order_id)
+    if current.order_scope != Order.Scope.LEGACY:
+        raise InvalidTransition("Marketplace orders are not supported by legacy order workflows.")
     previous = current.status
     now = timezone.now()
     if actor:
@@ -415,40 +436,49 @@ def _transition(order, target, actor, reason, *, customer_only=False):
     return current
 
 
+# Confirm Order
 def confirm_order(*, order, actor):
     return _transition(order, S.CONFIRMED, actor, "Confirmed")
 
 
+# Process Order
 def process_order(*, order, actor):
     return _transition(order, S.PROCESSING, actor, "Processing")
 
 
+# Pack Order
 def pack_order(*, order, actor):
     return _transition(order, S.PACKED, actor, "Packed")
 
 
+# Ship Order
 def ship_order(*, order, actor):
     return _transition(order, S.SHIPPED, actor, "Shipped")
 
 
+# Deliver Order
 def deliver_order(*, order, actor):
     return _transition(order, S.DELIVERED, actor, "Delivered")
 
 
+# Cancel Order
 def cancel_order(*, order, actor, reason, customer_only=False):
     return _transition(order, S.CANCELLED, actor, reason, customer_only=customer_only)
 
 
+# Expire Order
 def expire_order(*, order):
     """Internal expiry worker entry point. Only due pending orders are eligible."""
     return _transition(order, S.EXPIRED, None, "Reservation deadline passed")
 
 
+# Expire Due Orders
 def expire_due_orders(*, limit=100):
     """Run a bounded batch with a separate atomic transition for each order."""
     if type(limit) is not int or limit < 1:
         raise OrderError("Invalid batch limit.", code="invalid_limit")
     due = Order.objects.filter(
+        order_scope=Order.Scope.LEGACY,
         status=S.PENDING, payment_expires_at__lte=timezone.now(),
         payment_status__in=[P.UNPAID, P.PENDING, P.FAILED],
     ).order_by("payment_expires_at", "pk")

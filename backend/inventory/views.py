@@ -46,6 +46,7 @@ from inventory.serializers import (
 )
 
 
+# Inventory Pagination
 class InventoryPagination(PageNumberPagination):
     """
     Standard pagination for staff inventory, movement, and reservation endpoints.
@@ -56,6 +57,7 @@ class InventoryPagination(PageNumberPagination):
     max_page_size = 100
 
 
+# Inventory Ordering Filter
 class InventoryOrderingFilter(filters.OrderingFilter):
     """
     Supports sorting by calculated DB-annotated available_quantity alongside model fields.
@@ -80,6 +82,7 @@ class InventoryOrderingFilter(filters.OrderingFilter):
         return mapped
 
 
+# Parse Bool Query Param
 def _parse_bool_query_param(raw_value: str | None, param_name: str) -> bool | None:
     """Strictly parse 'true'/'false' query parameters."""
     if raw_value is None or raw_value == "":
@@ -94,6 +97,7 @@ def _parse_bool_query_param(raw_value: str | None, param_name: str) -> bool | No
     )
 
 
+# Parse UUID Query Param
 def _parse_uuid_query_param(raw_value: str | None, param_name: str) -> UUID | None:
     """Strictly parse UUID query parameters."""
     if raw_value is None or raw_value == "":
@@ -106,6 +110,7 @@ def _parse_uuid_query_param(raw_value: str | None, param_name: str) -> UUID | No
         ) from exc
 
 
+# Inventory Exception Mixin
 class InventoryExceptionMixin:
     """Translate inventory domain exceptions into structured HTTP error responses."""
 
@@ -135,6 +140,7 @@ class InventoryExceptionMixin:
         return super().handle_exception(exc)
 
 
+# Legacy Inventory Management APIs
 class InventoryViewSet(
     InventoryExceptionMixin,
     mixins.ListModelMixin,
@@ -164,6 +170,7 @@ class InventoryViewSet(
     ordering = ["-created_at"]
     http_method_names = ["get", "post", "put", "patch", "head", "options"]
 
+    # Select Serializer
     def get_serializer_class(self):
         if self.action == "create":
             return InventoryCreateSerializer
@@ -181,6 +188,7 @@ class InventoryViewSet(
             return StockReservationSerializer
         return InventorySerializer
 
+    # Filter Queryset
     def get_queryset(self):
         current_time = timezone.now()
         due_expired_subquery = (
@@ -220,7 +228,8 @@ class InventoryViewSet(
             output_field=IntegerField(),
         )
         qs = (
-            Inventory.objects.select_related("product", "variant")
+            Inventory.objects.filter(offer__isnull=True, warehouse__isnull=True)
+            .select_related("product", "variant")
             .annotate(
                 annotated_effective_reserved_quantity=effective_reserved_expr,
                 annotated_available_quantity=available_expr,
@@ -309,6 +318,7 @@ class InventoryViewSet(
         ],
         responses={200: InventorySerializer(many=True)},
     )
+    # List Endpoint
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
@@ -317,6 +327,7 @@ class InventoryViewSet(
         request=InventoryCreateSerializer,
         responses={201: InventorySerializer},
     )
+    # Create Operation
     def create(self, request, *args, **kwargs):
         serializer = InventoryCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -340,6 +351,7 @@ class InventoryViewSet(
         request=InventoryConfigurationSerializer,
         responses={200: InventorySerializer},
     )
+    # Update Operation
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
         serializer = InventoryConfigurationSerializer(data=request.data)
@@ -559,6 +571,7 @@ class InventoryViewSet(
         return Response(InventorySerializer(qs, many=True).data)
 
 
+# Public Availability Endpoint
 class PublicAvailabilityView(InventoryExceptionMixin, APIView):
     """Public read-only storefront endpoint to check product or variant stock availability."""
 
@@ -589,6 +602,7 @@ class PublicAvailabilityView(InventoryExceptionMixin, APIView):
         ],
         responses={200: PublicAvailabilityResponseSerializer},
     )
+    # GET Handler
     def get(self, request):
         query_serializer = PublicAvailabilityQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)

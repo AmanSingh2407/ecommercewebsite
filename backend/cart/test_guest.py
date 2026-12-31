@@ -12,6 +12,7 @@ from cart.models import Cart
 from cart.tests import CartWishlistTestMixin
 
 
+# Guest Tests
 class GuestTests(CartWishlistTestMixin, APITestCase):
     def guest(self, quantity=1):
         response = self.client.post("/api/v1/cart/items/", {
@@ -89,6 +90,7 @@ class GuestTests(CartWishlistTestMixin, APITestCase):
                 Cart.objects.create(**fields)
 
 
+# Guest Migration Tests
 class GuestMigrationTests(CartWishlistTestMixin, TransactionTestCase):
     def test_existing_customer_cart_survives(self):
         old = [("cart", "0001_initial")]

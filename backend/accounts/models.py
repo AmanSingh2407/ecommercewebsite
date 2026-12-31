@@ -1,10 +1,10 @@
-import uuid
 from django.db import models, transaction
 from django.db.models import Q
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.utils import timezone
 
 # USER MANAGER
+# Custom Email-Based User Manager
 class UserManager(BaseUserManager):
 
     use_in_migrations = True
@@ -50,8 +50,8 @@ class UserManager(BaseUserManager):
         )
 
 
-
 # CUSTOM USER MODEL
+# Core User Account Entity (db_table: accounts_user)
 class User(AbstractUser):
 
     class AccountStatus(models.TextChoices):
@@ -115,6 +115,19 @@ class User(AbstractUser):
         blank=True
     )
 
+    # Account-scoped personal profile picture (SPA-12F — never vendor storefront media).
+    profile_picture_asset = models.ForeignKey(
+        "media_assets.MediaAsset",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="profile_picture_users",
+    )
+    profile_picture_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     last_activity_at = models.DateTimeField(
         null=True,
         blank=True
@@ -163,7 +176,6 @@ class User(AbstractUser):
                 "updated_at",
             ]
         )
-
 
 
 # CUSTOMER ADDRESS MODEL
@@ -256,6 +268,7 @@ class Address(models.Model):
             )
         ]
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
 
         with transaction.atomic():

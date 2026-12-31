@@ -8,6 +8,7 @@ from .views import (
     StoreSettingsDetailView,
 )
 
+# Tenants URL Routes
 urlpatterns = [
 
     # Tenant Management

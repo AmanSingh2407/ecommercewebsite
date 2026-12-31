@@ -1,0 +1,167 @@
+{
+  "info": {
+    "name": "MindManthan Account & Seller Profile Picture (SPA-9 + SPA-12F)",
+    "description": "Account-scoped personal profile picture metadata, upload/replace, removal, and authenticated streaming, plus shared read-only seller endpoint. Upload fails closed (503) while storage, malware scanning, and policy limits remain unconfigured.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Get Seller Profile Picture Status (Read-Only)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/profile-picture/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "profile-picture",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_profile_picture_retrieve\nGet personal profile picture metadata and upload availability\nReturns account-scoped profile picture metadata and capability flags for the authenticated active vendor member (OWNER or STAFF). Personal avatars are distinct from vendor storefront logos/banners. Upload and removal endpoints (POST/DELETE) are intentionally not exposed because secure media storage, active malware scanning (AV_SCANNER_ENABLED=False), and image sanitization are currently unconfigured. Rejects all query parameters.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Get Account Profile (Includes profile_picture Metadata)",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/accounts/profile/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "accounts",
+            "profile",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_accounts_profile_retrieve\n\nRetrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Get Account Profile Picture Status",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "accounts",
+            "profile-picture",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "accounts_profile_picture_retrieve\nGet account profile picture metadata and capabilities\nAccount-scoped profile picture metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Upload or Replace Account Profile Picture",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "accounts",
+            "profile-picture",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "accounts_profile_picture_upload\nUpload or replace account profile picture\nAccepts multipart/form-data with a single 'file' field. Executes quarantine-first validation, malware scanning, metadata-stripping image re-encoding, and rescanning. Fails closed with 503 when storage, malware scanner, or media policy limits are unconfigured.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "disabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Remove Account Profile Picture",
+      "request": {
+        "method": "DELETE",
+        "url": {
+          "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "accounts",
+            "profile-picture",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "accounts_profile_picture_delete\nRemove active account profile picture association\nDetaches the user's current profile picture and transitions the previous asset to DISPOSAL_PENDING without permanently deleting stored bytes (M07 unresolved).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Stream Account Profile Picture Content",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/accounts/profile-picture/content/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "accounts",
+            "profile-picture",
+            "content",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "accounts_profile_picture_content\nStream authenticated user's own profile picture\nAuthorized streaming download for the authenticated user's own profile picture.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    }
+  ]
+}

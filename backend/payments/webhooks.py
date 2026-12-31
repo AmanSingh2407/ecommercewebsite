@@ -26,12 +26,15 @@ PAYMENT_EVENTS = {"payment.authorized", "payment.failed", "payment.captured", "o
 SUPPORTED = PAYMENT_EVENTS | REFUND_EVENTS
 
 
+# Webhook Error
 class WebhookError(Exception):
     def __init__(self, status):
         self.status = status
 
 
+# Check Signature
 def _check_signature(body, signature):
+    # Fail closed unless TEST mode credentials are isolated from Django and API secrets.
     secret = settings.RAZORPAY_WEBHOOK_SECRET
     previous = settings.RAZORPAY_PREVIOUS_WEBHOOK_SECRET
     if (settings.RAZORPAY_MODE != "test" or not secret.strip()
@@ -41,6 +44,7 @@ def _check_signature(body, signature):
         raise WebhookError(503)
     if not re.fullmatch(r"[a-f0-9]{64}", signature or ""):
         raise WebhookError(401)
+    # Check both current and previous secrets in constant time to support key rotation.
     valid = False
     for key in (secret, previous):
         if key.strip():
@@ -50,6 +54,7 @@ def _check_signature(body, signature):
         raise WebhookError(401)
 
 
+# Object
 def _object(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -57,6 +62,7 @@ def _object(pairs):
     return result
 
 
+# Ingest
 def ingest(*, body, signature, event_id):
     if len(body) > settings.PAYMENTS_WEBHOOK_MAX_BYTES:
         raise WebhookError(413)
@@ -102,6 +108,7 @@ def ingest(*, body, signature, event_id):
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, OSError, RecursionError):
         raise WebhookError(400) from None
 
+    # Deduplicate by provider event ID; reject conflicting payload digests with 409.
     identity = dict(gateway="razorpay", gateway_mode="TEST", gateway_event_id=event_id)
     existing = PaymentWebhookEvent.objects.filter(**identity).first()
     if not existing:
@@ -123,6 +130,7 @@ def _due(now):
             | Q(status=E.PROCESSING, processing_started_at__lte=now - timedelta(seconds=settings.PAYMENTS_WEBHOOK_LEASE_SECONDS)))
 
 
+# Claim
 @transaction.atomic
 def _claim():
     now = timezone.now()
@@ -143,6 +151,7 @@ def _lease(row):
         processing_attempts=row.processing_attempts).first()
 
 
+# Retry
 @transaction.atomic
 def _retry(row, code):
     current = _lease(row)
@@ -155,6 +164,7 @@ def _retry(row, code):
         current._save_financial_state()
 
 
+# Process Next Event
 def process_next_event():
     """Trusted worker only. Each lease commits before any read-only provider calls."""
     _outside_transaction()
@@ -189,10 +199,42 @@ def process_next_event():
             _retry(event, "REFUND_REVIEW_REQUIRED")
         return True
     try:
-        payment = Payment.objects.filter(gateway=gateway.name, gateway_mode=gateway.mode,
-                                         gateway_order_id=event.gateway_order_id,
-                                         gateway_order_state=G.CREATED, method="ONLINE").first()
+        payment = Payment.objects.select_related("order").filter(
+            gateway=gateway.name, gateway_mode=gateway.mode,
+            gateway_order_id=event.gateway_order_id,
+            gateway_order_state=G.CREATED, method="ONLINE",
+        ).first()
         _require(payment is not None, "unmatched_order")
+        if payment.order.order_scope != "LEGACY":
+            # Route authenticated marketplace webhook to dedicated marketplace finalizer
+            # (independent of customer-facing marketplace feature gates).
+            from .marketplace_services import _record_unverified_marketplace_attempt, process_marketplace_payment_event
+
+            try:
+                observed, remote = _fetch(gateway, payment, event.gateway_payment_id)
+                if event.event_type in ("payment.captured", "order.paid") and observed.status not in ("CAPTURED", "REFUNDED"):
+                    raise PaymentError("capture_not_visible")
+                if observed.status == "CAPTURED" and remote.status in ("CREATED", "ATTEMPTED"):
+                    raise PaymentError("order_not_yet_paid")
+                with transaction.atomic():
+                    current = _lease(event)
+                    if current is None:
+                        return True
+                    attempt = process_marketplace_payment_event(
+                        payment=payment, gateway=gateway, observed=observed, remote=remote,
+                    )
+                    current.payment_id, current.attempt_id = payment.pk, attempt.pk
+                    current.status, current.processed_at = E.PROCESSED, timezone.now()
+                    current.error_code = "REVIEW_REQUIRED" if attempt.reconciliation_required else ""
+                    current._save_financial_state()
+            except GatewayError:
+                try:
+                    _record_unverified_marketplace_attempt(payment, gateway, event.gateway_payment_id, Source.WEBHOOK)
+                finally:
+                    _retry(event, "PROVIDER_UNAVAILABLE")
+            except (ValidationError, IntegrityError):
+                _retry(event, "VERIFICATION_PENDING")
+            return True
         observed, remote = _fetch(gateway, payment, event.gateway_payment_id)
         if event.event_type in ("payment.captured", "order.paid") and observed.status not in ("CAPTURED", "REFUNDED"):
             raise PaymentError("capture_not_visible")
@@ -218,18 +260,22 @@ def process_next_event():
     return True
 
 
+# Requeue Event
 @_atomic
 def requeue_event(*, actor, event_id):
     user = _staff(actor, "webhook.retry", lock=True)
     row = PaymentWebhookEvent.objects.select_for_update().get(pk=event_id, gateway="razorpay", gateway_mode="TEST")
     deferred = (row.status == E.IGNORED and row.error_code == "REFUND_DEFERRED"
                 and row.event_type in REFUND_EVENTS)
-    _require(deferred or (row.status == E.DEAD_LETTER and row.event_type in SUPPORTED))
+    mkt_deferred = (row.status in (E.RETRY_PENDING, E.DEAD_LETTER) and row.error_code == "MARKETPLACE_DEFERRED"
+                    and row.event_type in PAYMENT_EVENTS)
+    _require(deferred or mkt_deferred or (row.status == E.DEAD_LETTER and row.event_type in SUPPORTED))
     row.status, row.next_retry_at = E.RETRY_PENDING, timezone.now()
     row._save_financial_state()
     _audit(user, row, "Webhook recovery requested")
 
 
+# Event Status
 @_atomic
 def event_status(*, actor, event_id):
     _staff(actor, "webhook.view")

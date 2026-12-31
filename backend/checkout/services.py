@@ -13,10 +13,12 @@ from shipping import services as shipping
 from . import quotations
 
 
+# Checkout Error
 class CheckoutError(ValidationError):
     pass
 
 
+# Summary
 def _summary(user):
     if not isinstance(user, User) or not user.pk:
         raise cart.InvalidCartUserError("Authentication required.")
@@ -24,6 +26,7 @@ def _summary(user):
     return cart.get_cart_summary(user=user)
 
 
+# Items
 def _items(summary):
     for line in summary["items"]:
         product, variant = line["product"], line["variant"]
@@ -40,6 +43,7 @@ def _items(summary):
         }
 
 
+# Initialize Checkout
 def initialize_checkout(*, user):
     """Eligibility here means ready to request a quote, pending destination checks."""
     summary = _summary(user)
@@ -76,6 +80,7 @@ def initialize_checkout(*, user):
     }
 
 
+# Preview Checkout
 def preview_checkout(*, user, shipping_address_id, shipping_method_id, payment_method,
                      billing_address_id=None):
     """No cart creation, row locks, reservations, order records or persisted quotes."""

@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
 
+# Global Storefront Identity & Contact Settings
 class StoreProfile(models.Model):
     """
     Store Profile for MindManthan White-Label E-Commerce.
@@ -81,6 +82,7 @@ class StoreProfile(models.Model):
     def __str__(self):
         return self.name
 
+    # Model Validation
     def clean(self):
         super().clean()
         # Enforce singleton pattern: Only one StoreProfile per installation
@@ -88,6 +90,7 @@ class StoreProfile(models.Model):
         if existing.exists():
             raise ValidationError("Only one StoreProfile instance is allowed per installation.")
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
@@ -103,12 +106,14 @@ class StoreProfile(models.Model):
         return instance
 
 
+# Validate Timezone
 def validate_timezone(value):
     """Validates that the provided timezone string is a recognized IANA timezone."""
     if value not in zoneinfo.available_timezones():
         raise ValidationError(f"'{value}' is not a valid IANA timezone.")
 
 
+# Store Currency, Tax & Delivery Configuration
 class StoreConfig(models.Model):
     """
     Store Business Configuration.
@@ -192,6 +197,7 @@ class StoreConfig(models.Model):
         """Convenience helper to check if multi-vendor marketplace mode is active."""
         return self.vendor_mode == self.VendorMode.MULTI_VENDOR
 
+    # Model Validation
     def clean(self):
         super().clean()
         # Enforce singleton pattern: Only one StoreConfig per installation
@@ -218,10 +224,11 @@ class StoreConfig(models.Model):
                 store_settings=parsed_settings, lock=False
             )
 
+    # Save Enforcement
     def save(self, *args, **kwargs):
         with transaction.atomic():
             if apps.is_installed("catalog"):
-                from catalog.models import ProductPrice
+                from catalog.models import ProductPrice, VendorOfferBulkPriceTier, VendorOfferPrice
                 from catalog.pricing import acquire_store_config_lock
 
                 acquire_store_config_lock(exclusive=True)
@@ -229,6 +236,18 @@ class StoreConfig(models.Model):
                 list(
                     ProductPrice.objects.select_for_update(of=("self",))
                     .filter(is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+                list(
+                    VendorOfferPrice.objects.select_for_update(of=("self",))
+                    .filter(is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+                list(
+                    VendorOfferBulkPriceTier.objects.select_for_update(of=("self",))
+                    .filter(offer_price__is_active=True, is_active=True)
                     .order_by("pk")
                     .values_list("pk", flat=True)
                 )

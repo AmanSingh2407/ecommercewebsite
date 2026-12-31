@@ -8,8 +8,7 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Role, Permission, RolePermission, UserRoleAssignment
-from .permissions import HasDynamicPermission, HasAnyRole
+from .models import Role, Permission, UserRoleAssignment
 from .serializers import (
     RoleSerializer,
     RoleDetailSerializer,
@@ -31,7 +30,6 @@ from .services import (
 User = get_user_model()
 
 
-
 #Role List & Create View
 @extend_schema(tags=["Authorization - Roles"])
 class RoleListCreateView(generics.ListCreateAPIView):
@@ -44,6 +42,7 @@ class RoleListCreateView(generics.ListCreateAPIView):
     serializer_class = RoleSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    # Select Serializer
     def get_serializer_class(self):
         if self.request.method == "POST":
             return RoleSerializer
@@ -57,7 +56,6 @@ class RoleListCreateView(generics.ListCreateAPIView):
         else:
             if not has_permission(request.user, "authorization.role.view", request=request):
                 raise PermissionDenied("You do not have permission to view roles.")
-
 
 
 #  Role Detail, Update & Delete View
@@ -83,6 +81,7 @@ class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
             if not has_permission(request.user, "authorization.role.view", request=request):
                 raise PermissionDenied("You do not have permission to view roles.")
 
+    # Update Operation
     @transaction.atomic
     def update(self, request, *args, **kwargs):
         try:
@@ -94,6 +93,7 @@ class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
         except DjangoValidationError as exc:
             raise ValidationError(exc.messages) from exc
 
+    # Delete Record
     @transaction.atomic
     def perform_destroy(self, instance):
         try:
@@ -113,6 +113,7 @@ class PermissionListView(generics.ListAPIView):
     serializer_class = PermissionSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    # Filter Queryset
     def get_queryset(self):
         if not has_permission(self.request.user, "authorization.permission.view", request=self.request):
             raise PermissionDenied("You do not have permission to view system permissions.")
@@ -124,13 +125,13 @@ class PermissionListView(generics.ListAPIView):
         return queryset
 
 
-
 # Role Permission Assignment View
 @extend_schema(
     tags=["Authorization - Roles"],
     request=RolePermissionAssignSerializer,
     responses={200: RoleDetailSerializer}
 )
+# Role Permission Assign Endpoint
 class RolePermissionAssignView(APIView):
     """
     Synchronizes permissions assigned to a specific role.
@@ -138,6 +139,7 @@ class RolePermissionAssignView(APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    # POST Handler
     def post(self, request, role_id):
         if not has_permission(request.user, "authorization.role.manage_permissions", request=request):
             raise PermissionDenied("You do not have permission to modify role permissions.")
@@ -156,7 +158,6 @@ class RolePermissionAssignView(APIView):
         return Response(RoleDetailSerializer(role).data, status=status.HTTP_200_OK)
 
 
-
 # User Role List View
 @extend_schema(tags=["Authorization - User Roles"])
 class UserRoleListView(generics.ListAPIView):
@@ -166,6 +167,7 @@ class UserRoleListView(generics.ListAPIView):
     serializer_class = UserRoleAssignmentSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    # Filter Queryset
     def get_queryset(self):
         if not has_permission(self.request.user, "authorization.user_role.view", request=self.request):
             raise PermissionDenied("You do not have permission to view user role assignments.")
@@ -175,13 +177,13 @@ class UserRoleListView(generics.ListAPIView):
         return UserRoleAssignment.objects.filter(user=target_user).select_related("role", "assigned_by", "user")
 
 
-
 # User Role Assignment View
 @extend_schema(
     tags=["Authorization - User Roles"],
     request=UserRoleAssignInputSerializer,
     responses={201: UserRoleAssignmentSerializer}
 )
+# User Role Assign Endpoint
 class UserRoleAssignView(APIView):
     """
     Assigns a dynamic role to a user.
@@ -189,6 +191,7 @@ class UserRoleAssignView(APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    # POST Handler
     def post(self, request, user_id):
         if not has_permission(request.user, "authorization.user_role.assign", request=request):
             raise PermissionDenied("You do not have permission to assign roles.")
@@ -227,6 +230,7 @@ class UserRoleAssignView(APIView):
     methods=["DELETE"],
     responses={200: OpenApiResponse(description="Role revoked successfully.")}
 )
+# User Role Remove Endpoint
 class UserRoleRemoveView(APIView):
     """
     Revokes/deactivates a role from a user.
@@ -234,6 +238,7 @@ class UserRoleRemoveView(APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    # Delete Enforcement
     def delete(self, request, user_id, role_id):
         if not has_permission(request.user, "authorization.user_role.remove", request=request):
             raise PermissionDenied("You do not have permission to revoke roles.")
@@ -264,12 +269,12 @@ class UserRoleRemoveView(APIView):
         )
 
 
-
 # Current User's Effective Permissions View
 @extend_schema(
     tags=["Authorization - Self"],
     responses={200: MyEffectivePermissionsSerializer}
 )
+# My Permissions Endpoint
 class MyPermissionsView(APIView):
     """
     Returns the currently authenticated user's active roles and aggregated permissions.
@@ -277,6 +282,7 @@ class MyPermissionsView(APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    # GET Handler
     def get(self, request):
         user = request.user
         roles = get_user_roles(user)

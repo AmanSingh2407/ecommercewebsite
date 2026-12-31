@@ -11,6 +11,7 @@ from .models import Refund
 from .serializers import Empty, Identifier, PageQuery, RetryInput
 
 
+# Refund Input
 class RefundInput(RetryInput):
     payment_id = s.UUIDField()
     attempt_id = s.UUIDField(required=False)
@@ -20,10 +21,12 @@ class RefundInput(RetryInput):
     source_reference = Identifier(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z", max_length=100)
 
 
+# Refund Review
 class RefundReview(Empty):
     gateway_refund_id = Identifier(r"^rfnd_[A-Za-z0-9]{1,90}\Z", required=False)
 
 
+# Refund Query
 class RefundQuery(PageQuery):
     order_id = s.UUIDField(required=False)
     status = s.ChoiceField(choices=Refund.Status.choices, required=False)
@@ -31,11 +34,13 @@ class RefundQuery(PageQuery):
                              default="-created_at")
 
 
+# Admin Refund Query
 class AdminRefundQuery(RefundQuery):
     reconciliation_required = s.BooleanField(required=False)
     payment_id = s.UUIDField(required=False)
 
 
+# Refund Summary
 class RefundSummary(s.ModelSerializer):
     order_id = s.UUIDField(source="payment.order_id")
     reason = s.SerializerMethodField()
@@ -49,6 +54,7 @@ class RefundSummary(s.ModelSerializer):
                   "created_at", "processed_at")
 
 
+# Admin Refund
 class AdminRefund(RefundSummary):
     class Meta(RefundSummary.Meta):
         fields = RefundSummary.Meta.fields + (
@@ -64,11 +70,13 @@ RESULT = dict(id="33333333-3333-4333-8333-333333333333", order_id=OID,
               created_at="2026-12-01T00:00:00Z", processed_at=None)
 
 
+# Customer Refunds
 class CustomerRefunds(FinancialAPI):
     queryset = Refund.objects.none()
     serializer_class = RefundSummary
     query = RefundQuery
 
+    # List Endpoint
     @contract("refund_history", RefundSummary, RESULT, query=RefundQuery)
     def list(self, request):
         params = validated(self.query, request.query_params.dict())
@@ -81,27 +89,32 @@ class CustomerRefunds(FinancialAPI):
         page = self.paginate_queryset(rows.order_by(params["ordering"], "pk"))
         return self.get_paginated_response(self.serializer_class(page, many=True).data)
 
+    # Detail Endpoint
     @contract("refund_detail", RefundSummary, RESULT)
     def retrieve(self, request, id):
         row = get_object_or_404(refunds.visible(request.user, admin=self.admin), pk=id)
         return Response(self.serializer_class(row).data)
 
 
+# Admin Refunds
 class AdminRefunds(CustomerRefunds):
     admin = True
     serializer_class = AdminRefund
     query = AdminRefundQuery
 
+    # List Endpoint
     @contract("admin_refunds", AdminRefund, RESULT, "refund.view", query=AdminRefundQuery)
     def list(self, request):
         return super().list(request)
 
+    # Detail Endpoint
     @contract("admin_refund", AdminRefund, RESULT, "refund.view")
     def retrieve(self, request, id):
         return super().retrieve(request, id)
 
     @contract("refund_request", RefundSummary, RESULT, "refund.request", RefundInput, SAMPLE,
               note="Reuse the same key and payload for replay. Omit attempt_id for accepted settlement.")
+    # Create Operation
     def create(self, request):
         row = refunds.request_refund(actor=request.user, **validated(RefundInput, request.data))
         return Response(RefundSummary(row).data)

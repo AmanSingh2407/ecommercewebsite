@@ -2,6 +2,7 @@ from rest_framework import permissions
 from .services import has_permission, has_role, STORE_OWNER_ROLE_CODE
 
 
+# Has Dynamic Permission
 class HasDynamicPermission(permissions.BasePermission):
     """
     Evaluates whether the requesting user has the required dynamic permission code.
@@ -24,6 +25,7 @@ class HasDynamicPermission(permissions.BasePermission):
             required_permission = perm_code
         return ParametrizedPermission
 
+    # Permission Check
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated or not request.user.is_active:
             return False
@@ -36,6 +38,7 @@ class HasDynamicPermission(permissions.BasePermission):
         return has_permission(request.user, perm_code, request=request)
 
 
+# Has Any Role
 class HasAnyRole(permissions.BasePermission):
     """
     Grants access if the requesting user has at least one of the specified roles.
@@ -52,6 +55,7 @@ class HasAnyRole(permissions.BasePermission):
             required_roles = tuple(r.strip().lower() for r in roles)
         return ParametrizedRole
 
+    # Permission Check
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated or not request.user.is_active:
             return False
@@ -66,12 +70,14 @@ class HasAnyRole(permissions.BasePermission):
         return any(has_role(request.user, r) for r in roles)
 
 
+# Is Store Owner
 class IsStoreOwner(permissions.BasePermission):
     """
     Grants access only to users with the active 'store_owner' role or Django superusers.
     """
     message = "Only a Store Owner can perform this action."
 
+    # Permission Check
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated or not request.user.is_active:
             return False
@@ -79,6 +85,7 @@ class IsStoreOwner(permissions.BasePermission):
         return request.user.is_superuser or has_role(request.user, STORE_OWNER_ROLE_CODE)
 
 
+# Superuser Admin Writes
 class SuperuserAdminWrites:
     """Keep Django admin from bypassing the API delegation boundary."""
 

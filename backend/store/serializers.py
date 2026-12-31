@@ -35,6 +35,7 @@ class StoreProfileSerializer(serializers.ModelSerializer):
         return value
 
 
+# Store Profile Public Serializer
 class StoreProfilePublicSerializer(serializers.ModelSerializer):
     """
     Public Store Profile Serializer for storefront display.
@@ -52,7 +53,6 @@ class StoreProfilePublicSerializer(serializers.ModelSerializer):
             "address",
             "website_url",
         ]
-
 
 
 # Store Configuration Serializers
@@ -104,6 +104,7 @@ class StoreConfigSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Duplicate modules are not permitted.")
         return value
 
+    # Create Operation
     def create(self, validated_data):
         try:
             return super().create(validated_data)
@@ -111,6 +112,7 @@ class StoreConfigSerializer(serializers.ModelSerializer):
             detail = exc.message_dict if hasattr(exc, "message_dict") else exc.messages
             raise serializers.ValidationError(detail) from exc
 
+    # Update Operation
     def update(self, instance, validated_data):
         try:
             return super().update(instance, validated_data)
@@ -119,6 +121,7 @@ class StoreConfigSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(detail) from exc
 
 
+# Store Config Public Serializer
 class StoreConfigPublicSerializer(serializers.ModelSerializer):
     """
     Public Store Configuration Serializer for the storefront client.

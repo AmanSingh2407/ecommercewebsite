@@ -4,6 +4,7 @@ from django.contrib import admin
 from .models import CODCollection, Payment, PaymentAttempt, PaymentWebhookEvent, Refund
 
 
+# Financial Admin
 class FinancialAdmin(admin.ModelAdmin):
     actions = None
     list_select_related = False
@@ -27,6 +28,7 @@ class FinancialAdmin(admin.ModelAdmin):
         return tuple(field.name for field in self.model._meta.fields if field.name not in (self.exclude or ()))
 
 
+# Payment Admin
 @admin.register(Payment)
 class PaymentAdmin(FinancialAdmin):
     list_display = ("id", "order_id", "method", "amount", "currency", "status", "reconciliation_required")
@@ -34,6 +36,7 @@ class PaymentAdmin(FinancialAdmin):
     search_fields = ("=id", "order__order_number", "gateway_order_id", "gateway_receipt")
 
 
+# Attempt Admin
 @admin.register(PaymentAttempt)
 class AttemptAdmin(FinancialAdmin):
     list_display = ("id", "payment_id", "attempt_number", "status", "is_settlement", "reconciliation_required")
@@ -42,6 +45,7 @@ class AttemptAdmin(FinancialAdmin):
     exclude = ("idempotency_key",)
 
 
+# Event Admin
 @admin.register(PaymentWebhookEvent)
 class EventAdmin(FinancialAdmin):
     list_display = ("gateway_event_id", "event_type", "status", "processing_attempts", "received_at")
@@ -50,6 +54,7 @@ class EventAdmin(FinancialAdmin):
     exclude = ("event_data",)
 
 
+# Collection Admin
 @admin.register(CODCollection)
 class CollectionAdmin(FinancialAdmin):
     list_display = ("collection_number", "status", "collected_amount", "currency", "collected_at")
@@ -58,6 +63,7 @@ class CollectionAdmin(FinancialAdmin):
     exclude = ("idempotency_key",)
 
 
+# Refund Admin
 @admin.register(Refund)
 class RefundAdmin(FinancialAdmin):
     list_display = ("refund_number", "payment_id", "channel", "amount", "currency", "status", "requested_at")

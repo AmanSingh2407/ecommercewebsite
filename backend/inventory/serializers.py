@@ -8,6 +8,7 @@ from catalog.models import Product, ProductVariant
 from inventory.models import Inventory, StockMovement, StockReservation
 
 
+# Ensure Strict Int
 def _ensure_strict_int(value, field_name: str, *, minimum: int = 0) -> int:
     """Validate non-boolean integer values above a minimum bound."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -19,6 +20,7 @@ def _ensure_strict_int(value, field_name: str, *, minimum: int = 0) -> int:
     return value
 
 
+# Inventory Product Summary Serializer
 class InventoryProductSummarySerializer(serializers.ModelSerializer):
     """Lightweight product reference embedded inside inventory responses."""
 
@@ -34,6 +36,7 @@ class InventoryProductSummarySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Inventory Variant Summary Serializer
 class InventoryVariantSummarySerializer(serializers.ModelSerializer):
     """Lightweight variant reference embedded inside inventory responses."""
 
@@ -47,6 +50,7 @@ class InventoryVariantSummarySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Inventory Serializer
 class InventorySerializer(serializers.ModelSerializer):
     """Read serializer for product-level and variant-level inventory records."""
 
@@ -109,6 +113,7 @@ class InventorySerializer(serializers.ModelSerializer):
         return self.get_stock_status(obj) == Inventory.StockStatus.LOW_STOCK
 
 
+# Inventory Create Serializer
 class InventoryCreateSerializer(serializers.Serializer):
     """Serializer for initializing product-level or variant-level inventory."""
 
@@ -142,6 +147,7 @@ class InventoryCreateSerializer(serializers.Serializer):
         default="",
     )
 
+    # Input Validation
     def validate(self, attrs):
         product = attrs["product"]
         variant = attrs.get("variant")
@@ -156,6 +162,7 @@ class InventoryCreateSerializer(serializers.Serializer):
         return attrs
 
 
+# Inventory Configuration Serializer
 class InventoryConfigurationSerializer(serializers.Serializer):
     """Serializer for safe configuration updates; rejects direct stock counter edits."""
 
@@ -165,6 +172,7 @@ class InventoryConfigurationSerializer(serializers.Serializer):
     track_inventory = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
 
+    # Input Validation
     def validate(self, attrs):
         raw_input = getattr(self, "initial_data", {}) or {}
         if isinstance(raw_input, dict):
@@ -195,6 +203,7 @@ class InventoryConfigurationSerializer(serializers.Serializer):
         return attrs
 
 
+# Stock In Serializer
 class StockInSerializer(serializers.Serializer):
     """Input serializer for increasing stock via stock-in or customer return."""
 
@@ -227,6 +236,7 @@ class StockInSerializer(serializers.Serializer):
     )
 
 
+# Stock Out Serializer
 class StockOutSerializer(serializers.Serializer):
     """Input serializer for decreasing stock via stock-out, damage, or fulfillment."""
 
@@ -259,6 +269,7 @@ class StockOutSerializer(serializers.Serializer):
         default="",
     )
 
+    # Input Validation
     def validate(self, attrs):
         movement_type = attrs.get("movement_type", StockMovement.MovementType.STOCK_OUT)
         reason = (attrs.get("reason") or "").strip()
@@ -270,6 +281,7 @@ class StockOutSerializer(serializers.Serializer):
         return attrs
 
 
+# Stock Adjustment Serializer
 class StockAdjustmentSerializer(serializers.Serializer):
     """Input serializer for physical inventory count adjustments."""
 
@@ -297,6 +309,7 @@ class StockAdjustmentSerializer(serializers.Serializer):
         return cleaned
 
 
+# Stock Movement Serializer
 class StockMovementSerializer(serializers.ModelSerializer):
     """Read-only serializer for append-only stock movement audit history."""
 
@@ -321,6 +334,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Stock Reservation Serializer
 class StockReservationSerializer(serializers.ModelSerializer):
     """Read-only serializer for inspecting stock reservations."""
 
@@ -341,6 +355,7 @@ class StockReservationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+# Stock Mutation Response Serializer
 class StockMutationResponseSerializer(serializers.Serializer):
     """Response envelope returned after stock-in, stock-out, and adjustment operations."""
 
@@ -348,6 +363,7 @@ class StockMutationResponseSerializer(serializers.Serializer):
     movement = StockMovementSerializer(read_only=True)
 
 
+# Public Availability Query Serializer
 class PublicAvailabilityQuerySerializer(serializers.Serializer):
     """Query parameter validator for public stock availability checks."""
 
@@ -356,6 +372,7 @@ class PublicAvailabilityQuerySerializer(serializers.Serializer):
     quantity = serializers.IntegerField(required=False, default=1, min_value=1)
 
 
+# Public Availability Response Serializer
 class PublicAvailabilityResponseSerializer(serializers.Serializer):
     """Safe public stock availability payload exposing no internal reservation counts."""
 

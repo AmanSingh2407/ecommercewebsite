@@ -38,3 +38,5 @@ Dockerfile
 **/*.db
 **/.coverage
 **/htmlcov/
+mv*_local.py
+mv*_isolated.py

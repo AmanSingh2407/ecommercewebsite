@@ -11,6 +11,7 @@ app_name = "inventory"
 router = DefaultRouter()
 router.register("", InventoryViewSet, basename="inventory")
 
+# Inventory URL Routes
 urlpatterns = [
     path(
         "availability/",

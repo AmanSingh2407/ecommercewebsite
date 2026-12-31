@@ -14,6 +14,7 @@ from .serializers import (
 )
 
 
+# Is Store Admin
 class IsStoreAdmin(permissions.BasePermission):
     """
     Allows access only to authenticated store administrators or staff members.
@@ -21,6 +22,7 @@ class IsStoreAdmin(permissions.BasePermission):
     """
     message = "Only store administrators and staff can perform this action."
 
+    # Permission Check
     def has_permission(self, request, view):
         return bool(
             request.user
@@ -40,14 +42,15 @@ class StoreProfileView(generics.RetrieveUpdateAPIView):
     """
     serializer_class = StoreProfileSerializer
 
+    # Endpoint Permissions
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
         return [permissions.IsAuthenticated(), IsStoreAdmin(), HasDynamicPermission("store.profile.update")]
 
+    # Fetch Target Record
     def get_object(self):
         return StoreProfile.get_solo()
-
 
 
 # Store Configuration View (Retrieve / Update)
@@ -58,13 +61,14 @@ class StoreConfigView(generics.RetrieveUpdateAPIView):
     - Restricted to store administrators and staff.
     """
     serializer_class = StoreConfigSerializer
+    # Endpoint Permissions
     def get_permissions(self):
         action = "view" if self.request.method in permissions.SAFE_METHODS else "update"
         return [permissions.IsAuthenticated(), IsStoreAdmin(), HasDynamicPermission(f"store.config.{action}")]
 
+    # Fetch Target Record
     def get_object(self):
         return StoreConfig.get_solo()
-
 
 
 # Store Public Bootstrap View
@@ -77,6 +81,7 @@ class StoreConfigView(generics.RetrieveUpdateAPIView):
         )
     }
 )
+# Store Public Endpoint
 class StorePublicView(APIView):
     """
     Public storefront endpoint that returns combined store identity,
@@ -84,6 +89,7 @@ class StorePublicView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         profile = StoreProfile.get_solo()
         config = StoreConfig.get_solo()

@@ -28,6 +28,7 @@ from .gateways.registry import get_gateway, get_verification_gateway
 from .models import CODCollection, CollectionStatus as C, GatewayOrderState as G, Payment, PaymentStatus as P
 
 
+# Payment Error
 class PaymentError(ValidationError):
     """Safe domain code. Never propagate raw evidence or database diagnostics."""
 
@@ -40,6 +41,7 @@ def _require(condition, code="payment_conflict"):
         raise PaymentError(code)
 
 
+# Atomic
 def _atomic(operation):
     @wraps(operation)
     def run(*args, **kwargs):
@@ -55,6 +57,7 @@ def _atomic(operation):
     return run
 
 
+# Actor
 def _actor(actor, permission=None, *, lock=False):
     _require(isinstance(actor, User) and actor.pk, "forbidden")
     users = User.objects.select_for_update() if lock else User.objects
@@ -68,6 +71,7 @@ def _actor(actor, permission=None, *, lock=False):
     return user
 
 
+# Minor
 def _minor(amount):
     _require(isinstance(amount, Decimal) and amount.is_finite() and 0 <= amount < 10**16
              and amount.as_tuple().exponent >= -2, "invalid_amount")
@@ -80,6 +84,7 @@ def _minor(amount):
     return units
 
 
+# Payment-to-Order Snapshot Integrity Check
 def _validate_snapshot(order, payment):
     _require(payment.order_id == order.pk and payment.method == order.payment_method
              and payment.currency == order.currency == validate_iso_4217_currency(order.currency)
@@ -88,6 +93,7 @@ def _validate_snapshot(order, payment):
              "payment_mismatch")
 
 
+# Validate
 def _validate(order, payment):
     _validate_snapshot(order, payment)
     if payment.method == PaymentMethod.ONLINE:
@@ -113,11 +119,13 @@ def _validate(order, payment):
                  and payment.captured_at is None, "payment_mismatch")
 
 
+# Require Online Quotation
 def require_online_quotation(token):
     _require(token is not None, "quotation_required")
     get_gateway()
 
 
+# Online Gateway
 def online_gateway(currency, amount=None):
     """Local readiness only. Require working verification configuration before initiation."""
     gateway = get_gateway()
@@ -129,6 +137,7 @@ def online_gateway(currency, amount=None):
     return gateway
 
 
+# Online Available
 def online_available(currency):
     try:
         online_gateway(currency)
@@ -137,10 +146,12 @@ def online_available(currency):
     return True
 
 
+# Initialize Payment
 def _initialize_payment(*, order):
     """Private placement hook, after order insert and before initial history. Never backfill."""
     _require(connection.in_atomic_block, "transaction_required")
     current = Order.objects.select_for_update().get(pk=order.pk)
+    _require(current.order_scope == Order.Scope.LEGACY, "marketplace_orders_unsupported")
     online = current.payment_method == PaymentMethod.ONLINE
     existing = Payment.objects.select_for_update().filter(order=current).first()
     if existing:
@@ -161,9 +172,11 @@ def _initialize_payment(*, order):
     return payment
 
 
+# Sync Transition
 def _sync_transition(*, order, target, now):
     """Orders has locked the order and authorized the transition, before stock work."""
     _require(connection.in_atomic_block, "transaction_required")
+    _require(order.order_scope == Order.Scope.LEGACY, "marketplace_orders_unsupported")
     payment = Payment.objects.select_for_update().filter(order=order).first()
     if payment is None:
         # Preserve legacy unpaid fulfillment/expiry. Never infer a historical settlement.
@@ -212,8 +225,10 @@ def _sync_transition(*, order, target, now):
         payment._save_financial_state()
 
 
+# Locked
 def _locked(order):
     current = Order.objects.select_for_update().get(pk=getattr(order, "pk", order))
+    _require(current.order_scope == Order.Scope.LEGACY, "marketplace_orders_unsupported")
     payment = Payment.objects.select_for_update().filter(order=current).first()
     _require(payment is not None, "historical_review_required")
     _validate(current, payment)
@@ -221,11 +236,12 @@ def _locked(order):
     return current, payment, evidence
 
 
+# Get Payment
 @_atomic
 def get_payment(*, order, actor):
     """Customer or authorized reader. Never return gateway identifiers or collection evidence."""
     user = _actor(actor)
-    orders = Order.objects.all()
+    orders = Order.objects.filter(order_scope=Order.Scope.LEGACY)
     if not has_permission(user, "payments.payment.view"):
         orders = orders.filter(customer=user)
     current = orders.select_for_update().filter(pk=getattr(order, "pk", order)).first()
@@ -237,6 +253,7 @@ def get_payment(*, order, actor):
                 currency=payment.currency, status=payment.status)
 
 
+# Get Transaction
 @_atomic
 def get_transaction(*, order, actor):
     _actor(actor, "transaction.view")
@@ -247,6 +264,7 @@ def get_transaction(*, order, actor):
                 reconciliation_required=payment.reconciliation_required)
 
 
+# Get COD Collection
 @_atomic
 def get_cod_collection(*, order, actor):
     _actor(actor, "cod.view")
@@ -261,6 +279,7 @@ def get_cod_collection(*, order, actor):
                 discrepancy_reason=row.discrepancy_reason)
 
 
+# Audit
 def _audit(row, user, action):
     # Existing transaction-bound Django audit trail. Do not log amounts or references.
     LogEntry.objects.create(user_id=user.pk, content_type=ContentType.objects.get_for_model(CODCollection),
@@ -274,6 +293,7 @@ def _reference(value, limit=100):
     return value
 
 
+# COD
 def _cod(order, actor, action):
     user = _actor(actor, "cod." + action, lock=True)
     current, payment, row = _locked(order)
@@ -288,6 +308,7 @@ def _cod(order, actor, action):
     return user, current, payment, row
 
 
+# Record COD Collection
 @_atomic
 def record_cod_collection(*, order, actor, idempotency_key, collected_amount, currency,
                           collection_method, collector_type, courier_name="", courier_reference=None):
@@ -337,6 +358,7 @@ def _complete(row, user, action):
     return row
 
 
+# Verify COD Collection
 @_atomic
 def verify_cod_collection(*, order, actor):
     user, current, payment, row = _cod(order, actor, "verify")
@@ -360,6 +382,7 @@ def verify_cod_collection(*, order, actor):
     return _complete(row, user, "COD VERIFIED")
 
 
+# Accepted
 def _accepted(payment, row):
     _require(payment.status == P.CAPTURED and row.status in (C.VERIFIED, C.RECONCILED)
              and row.verified_by_id and row.recorded_by_id != row.verified_by_id
@@ -368,6 +391,7 @@ def _accepted(payment, row):
              "settlement_mismatch")
 
 
+# Reconcile COD Collection
 @_atomic
 def reconcile_cod_collection(*, order, actor, remittance_reference=None):
     user, _, payment, row = _cod(order, actor, "reconcile")
@@ -387,6 +411,7 @@ def reconcile_cod_collection(*, order, actor, remittance_reference=None):
     return _complete(row, user, "COD RECONCILED")
 
 
+# Exception
 def _exception(order, actor, reason, target):
     user, _, payment, row = _cod(order, actor, "verify" if target == C.REJECTED else "reconcile")
     _require(user.pk != row.recorded_by_id, "independent_verifier_required")
@@ -409,16 +434,19 @@ def _exception(order, actor, reason, target):
     return _complete(row, user, "COD " + target)
 
 
+# Dispute COD Collection
 @_atomic
 def dispute_cod_collection(*, order, actor, reason):
     return _exception(order, actor, reason, C.DISPUTED)
 
 
+# Reject COD Collection
 @_atomic
 def reject_cod_collection(*, order, actor, reason):
     return _exception(order, actor, reason, C.REJECTED)
 
 
+# Reconcile Payment
 @_atomic
 def reconcile_payment(*, order, actor):
     """Cross-check the ledger without repairing balances or accepting evidence."""

@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 
 # Views for Reports & Analytics
 
-
+# Reports Index Endpoint
 @extend_schema(exclude=True)
 class ReportsIndexView(APIView):
     """
@@ -13,6 +13,7 @@ class ReportsIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "reports",

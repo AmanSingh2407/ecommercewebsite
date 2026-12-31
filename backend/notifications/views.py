@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 # Views for Notifications & Alerts
 
 
+# Notifications Index Endpoint
 @extend_schema(exclude=True)
 class NotificationsIndexView(APIView):
     """
@@ -13,6 +14,7 @@ class NotificationsIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "notifications",

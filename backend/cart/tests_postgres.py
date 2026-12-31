@@ -31,6 +31,7 @@ def _close_thread_db_connections():
     connection.vendor == "postgresql",
     "PostgreSQL concurrency tests require a PostgreSQL database backend.",
 )
+# Cart Wishlist Postgres Test Case
 class CartWishlistPostgresTestCase(TransactionTestCase):
     """Real multi-threaded row-locking and DDL constraint verification on PostgreSQL."""
 

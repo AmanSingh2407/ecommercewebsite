@@ -17,6 +17,7 @@ from .services import InvalidDestinationError, normalize_destination
 ROOT = "/api/v1/shipping/"
 
 
+# Destination Tests
 class DestinationTests(SimpleTestCase):
     def test_postal_normalization_and_validation(self):
         dest = normalize_destination(country=" India ", postal_code=" 001a  b ")
@@ -26,6 +27,7 @@ class DestinationTests(SimpleTestCase):
                 normalize_destination(country="India", postal_code=value)
 
 
+# Management Tests
 class ManagementTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
@@ -103,6 +105,7 @@ class ManagementTests(APITestCase):
         }, format="json").status_code, 403)
 
 
+# Customer Shipping Tests
 class CustomerShippingTests(APITestCase):
     @classmethod
     def setUpTestData(cls):

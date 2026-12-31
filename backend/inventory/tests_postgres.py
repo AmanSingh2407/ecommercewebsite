@@ -30,6 +30,7 @@ def _close_thread_db_connections():
     connection.vendor == "postgresql",
     "PostgreSQL concurrency tests require a PostgreSQL database backend.",
 )
+# PostgreSQL Inventory Locking & Reservation Tests
 class InventoryPostgresConcurrencyTestCase(TransactionTestCase):
     """Real multi-threaded row-locking and DDL constraint verification on PostgreSQL."""
 

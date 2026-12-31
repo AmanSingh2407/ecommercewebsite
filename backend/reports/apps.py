@@ -1,6 +1,7 @@
 from django.apps import AppConfig
 
 
+# Reports Config
 class ReportsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "reports"

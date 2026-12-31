@@ -20,12 +20,14 @@ from .serializers import (
 )
 
 
+# Order Pagination
 class OrderPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
     max_page_size = 100
 
 
+# Orders Base
 class OrdersBase(generics.GenericAPIView):
     """Common HTTP behavior. Subclasses must supply an explicitly scoped queryset."""
 
@@ -108,11 +110,13 @@ class OrdersBase(generics.GenericAPIView):
         return response
 
 
+# Customer Orders Base
 class CustomerOrdersBase(OrdersBase):
+    # Filter Queryset
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Order.objects.none()
-        return Order.objects.filter(customer=self.request.user)
+        return Order.objects.filter(customer=self.request.user, order_scope=Order.Scope.LEGACY)
 
 
 _TAGS = ["Customer Orders"]
@@ -138,6 +142,7 @@ _DETAIL = {**_SAMPLE, "financials": {"subtotal": "1000.00", "tax_total": "180.00
            "items": [{"product_name": "Notebook", "quantity": 2, "line_total": "1180.00"}]}
 
 
+# Customer Orders Endpoint
 class CustomerOrdersView(CustomerOrdersBase):
     pagination_class = OrderPagination
 
@@ -146,6 +151,7 @@ class CustomerOrdersView(CustomerOrdersBase):
                                "Search matches part of the order number. Default page size 20, maximum 100.",
                    responses={200: OrderListSerializer(many=True), **_ERRORS},
                    examples=[OpenApiExample("Order", value=_SAMPLE, response_only=True)])
+    # GET Handler
     def get(self, request):
         return self.order_page(request, OrderQuerySerializer, OrderListSerializer)
 
@@ -174,6 +180,7 @@ class CustomerOrdersView(CustomerOrdersBase):
                        "payment_method": "ONLINE", "idempotency_key": "checkout-128", "customer_note": "Ring bell",
                    }), OpenApiExample("Pending order excerpt", value=_DETAIL, response_only=True,
                                       status_codes=["200", "201"])])
+    # POST Handler
     def post(self, request):
         serializer = PlaceOrderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -181,15 +188,18 @@ class CustomerOrdersView(CustomerOrdersBase):
         return self.detail(order.pk, status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+# Customer Order Endpoint
 class CustomerOrderView(CustomerOrdersBase):
     @extend_schema(tags=_TAGS, operation_id="customer_orders_detail",
                    description="Purchase-time snapshots. Shipping is also billing when no separate billing was saved.",
                    responses={200: OrderDetailSerializer, **_ERRORS},
                    examples=[OpenApiExample("Order excerpt", value=_DETAIL, response_only=True)])
+    # GET Handler
     def get(self, request, id):
         return self.detail(id)
 
 
+# Customer Cancel Endpoint
 class CustomerCancelView(CustomerOrdersBase):
     @extend_schema(tags=_TAGS, operation_id="customer_orders_cancel", request=CancelOrderSerializer,
                    description="Cancel an eligible pending order before expiry. Requires a reason. "
@@ -199,6 +209,7 @@ class CustomerCancelView(CustomerOrdersBase):
                    examples=[OpenApiExample("Cancel", request_only=True, value={"reason": "Ordered by mistake"}),
                              OpenApiExample("Cancelled order excerpt", response_only=True,
                                             value={**_DETAIL, "status": "CANCELLED"})])
+    # POST Handler
     def post(self, request, id):
         order = self.get_object()
         serializer = CancelOrderSerializer(data=request.data)
@@ -208,6 +219,7 @@ class CustomerCancelView(CustomerOrdersBase):
         return self.detail(cancelled.pk)
 
 
+# Customer History Endpoint
 class CustomerHistoryView(CustomerOrdersBase):
     @extend_schema(tags=_TAGS, operation_id="customer_orders_history",
                    description="Chronological status changes without operational notes or staff identifiers.",
@@ -215,6 +227,7 @@ class CustomerHistoryView(CustomerOrdersBase):
                    examples=[OpenApiExample("Placed", response_only=True, value={
                        "previous_status": None, "new_status": "PENDING", "created_at": _SAMPLE["placed_at"],
                    })])
+    # GET Handler
     def get(self, request, id):
         events = self.get_object().status_history.order_by("created_at", "pk")
         return Response(OrderHistorySerializer(events, many=True).data)

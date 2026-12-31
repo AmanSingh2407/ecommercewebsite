@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 
+# RBAC Role Definitions
 class Role(models.Model):
     """
     Dynamic Role Model.
@@ -63,17 +64,20 @@ class Role(models.Model):
     def __str__(self):
         return f"{self.name} ({self.code})"
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.code:
             self.code = self.code.strip().lower()
 
+    # Delete Enforcement
     def delete(self, *args, **kwargs):
         if self.is_system_role:
             raise ValidationError(f"System role '{self.name}' ({self.code}) cannot be deleted.")
         super().delete(*args, **kwargs)
 
 
+# RBAC Permission Catalog
 class Permission(models.Model):
     """
     Granular Permission Model.
@@ -137,6 +141,7 @@ class Permission(models.Model):
     def __str__(self):
         return f"{self.name} [{self.code}]"
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.code:
@@ -147,6 +152,7 @@ class Permission(models.Model):
             self.action = self.action.strip().lower()
 
 
+# Role-to-Permission Mappings
 class RolePermission(models.Model):
     """
     Mapping between Roles and Permissions.
@@ -189,6 +195,7 @@ class RolePermission(models.Model):
         return f"{self.role.code} -> {self.permission.code}"
 
 
+# User-to-Role Assignments
 class UserRoleAssignment(models.Model):
     """
     User-to-Role Assignment.

@@ -19,6 +19,7 @@ User = get_user_model()
 # 1. Tenant Serializer
 # --------------------------------------------------
 
+# Tenant Serializer
 class TenantSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -43,6 +44,7 @@ class TenantSerializer(serializers.ModelSerializer):
 # 2. Tenant Creation Serializer
 # --------------------------------------------------
 
+# Tenant Create Serializer
 class TenantCreateSerializer(serializers.ModelSerializer):
 
     owner_email = serializers.EmailField(write_only=True)
@@ -87,6 +89,7 @@ class TenantCreateSerializer(serializers.ModelSerializer):
     def validate_owner_email(self, value):
         return value.strip().lower()
 
+    # Input Validation
     def validate(self, attrs):
 
         email = attrs["owner_email"]
@@ -122,6 +125,7 @@ class TenantCreateSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    # Create Operation
     @transaction.atomic
     def create(self, validated_data):
 
@@ -161,6 +165,7 @@ class TenantCreateSerializer(serializers.ModelSerializer):
 # 3. Domain Serializer
 # --------------------------------------------------
 
+# Domain Serializer
 class DomainSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -188,6 +193,7 @@ class DomainSerializer(serializers.ModelSerializer):
 
         return value
 
+    # Create Operation
     @transaction.atomic
     def create(self, validated_data):
 
@@ -204,6 +210,7 @@ class DomainSerializer(serializers.ModelSerializer):
             **validated_data
         )
 
+    # Update Operation
     @transaction.atomic
     def update(self, instance, validated_data):
 
@@ -220,6 +227,7 @@ class DomainSerializer(serializers.ModelSerializer):
 # 4. Store Settings Serializer
 # --------------------------------------------------
 
+# Store Settings Serializer
 class StoreSettingsSerializer(serializers.ModelSerializer):
 
     class Meta:

@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 
 
+# Time Stamped Model
 class TimeStampedModel(models.Model):
     """
     An abstract base class model that provides self-updating
@@ -14,6 +15,7 @@ class TimeStampedModel(models.Model):
         abstract = True
 
 
+# Abstract UUID Primary Key Base
 class UUIDModel(models.Model):
     """
     An abstract base class model that provides a UUID primary key.
@@ -24,6 +26,7 @@ class UUIDModel(models.Model):
         abstract = True
 
 
+# Abstract UUID + Timestamps Base
 class BaseModel(UUIDModel, TimeStampedModel):
     """
     Standard base model combining UUID primary key with auto timestamps.

@@ -66,6 +66,7 @@ _ITEM_ID_PARAM = OpenApiParameter(
 )
 
 
+# Format Cart Error Payload
 def _format_cart_error_payload(exc: services.CartError) -> dict:
     """Format a CartError (Django ValidationError subclass) into a safe JSON payload."""
     error_code = getattr(exc, "error_code", None) or getattr(exc, "default_code", "cart_error")
@@ -98,6 +99,7 @@ def _format_cart_error_payload(exc: services.CartError) -> dict:
     return payload
 
 
+# Normalize Drf Error Response
 def _normalize_drf_error_response(exc, response: Response) -> Response:
     """Align DRF auth/permission/validation responses with CartErrorResponseSerializer."""
     if response is None or not isinstance(response.data, dict) and not isinstance(response.data, list):
@@ -139,6 +141,7 @@ def _normalize_drf_error_response(exc, response: Response) -> Response:
     return response
 
 
+# Cart Exception Mixin
 class CartExceptionMixin:
     """Translate cart domain exceptions into structured HTTP responses without hiding bugs."""
 
@@ -167,6 +170,7 @@ class CartExceptionMixin:
         return _normalize_drf_error_response(exc, response)
 
 
+# Cart Base API
 class CartBaseAPIView(CartExceptionMixin, APIView):
     """Shared base view enforcing JWT authentication and active customer access."""
 
@@ -187,10 +191,12 @@ class CartBaseAPIView(CartExceptionMixin, APIView):
 
 # Cart Views
 
+# Cart Write Throttle
 class CartWriteThrottle(UserRateThrottle):
     scope = "cart_write"
 
 
+# Guest Token Throttle
 class GuestTokenThrottle(UserRateThrottle):
     scope = "cart_guest_token"
 
@@ -205,10 +211,12 @@ class GuestTokenThrottle(UserRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": identity}
 
 
+# Cart Create Throttle
 class CartCreateThrottle(UserRateThrottle):
     scope = "cart_create"
 
 
+# Merge Throttle
 class MergeThrottle(UserRateThrottle):
     scope = "cart_merge"
 
@@ -219,7 +227,9 @@ _GUEST_HEADER = OpenApiParameter(
 )
 
 
+# Shopping Cart Endpoint
 class ShoppingCartView(CartBaseAPIView):
+    # Endpoint Permissions
     def get_permissions(self):
         if self.request.user.is_authenticated:
             return super().get_permissions()
@@ -244,6 +254,7 @@ class ShoppingCartView(CartBaseAPIView):
         return response
 
 
+# Shopping Cart REST APIs
 class CartView(ShoppingCartView):
     """Retrieve the authenticated customer's persistent Cart."""
 
@@ -260,11 +271,13 @@ class CartView(ShoppingCartView):
         },
         operation_id="v1_cart_retrieve",
     )
+    # GET Handler
     def get(self, request):
         summary = services.get_cart_summary(**self.owner(request))
         return self._serialize_payload(CartReadSerializer, summary, request)
 
 
+# Cart Items Endpoint
 class CartItemsView(ShoppingCartView):
     """Add a product/variant to the current customer's cart or merge quantities."""
 
@@ -285,6 +298,7 @@ class CartItemsView(ShoppingCartView):
         },
         operation_id="v1_cart_items_add",
     )
+    # POST Handler
     def post(self, request):
         serializer = AddToCartSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -302,6 +316,7 @@ class CartItemsView(ShoppingCartView):
         return response
 
 
+# Cart Item Detail Endpoint
 class CartItemDetailView(ShoppingCartView):
     """Update quantity or remove a single CartItem owned by the authenticated customer."""
 
@@ -322,6 +337,7 @@ class CartItemDetailView(ShoppingCartView):
         },
         operation_id="v1_cart_items_update",
     )
+    # PATCH Handler
     def patch(self, request, item_id: UUID):
         serializer = UpdateCartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -350,11 +366,13 @@ class CartItemDetailView(ShoppingCartView):
         },
         operation_id="v1_cart_items_delete",
     )
+    # Delete Enforcement
     def delete(self, request, item_id: UUID):
         services.remove_cart_item(**self.owner(request), item_id=item_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+# Cart Clear Endpoint
 class CartClearView(ShoppingCartView):
     """Clear all items from the authenticated customer's Cart."""
 
@@ -372,22 +390,26 @@ class CartClearView(ShoppingCartView):
         },
         operation_id="v1_cart_clear",
     )
+    # POST Handler
     def post(self, request):
         services.clear_cart(**self.owner(request))
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+    # Delete Enforcement
     @extend_schema(operation_id="v1_cart_clear_delete", parameters=[_GUEST_HEADER], responses={204: None})
     def delete(self, request):
         return self.post(request)
 
 
+# Cart Merge Endpoint
 class CartMergeView(CartBaseAPIView):
     def get_throttles(self):
         return [*super().get_throttles(), MergeThrottle()]
 
     @extend_schema(request=None, responses={200: dict}, operation_id="v1_cart_merge",
                    parameters=[OpenApiParameter("X-Cart-Token", UUID, OpenApiParameter.HEADER, required=True)])
+    # POST Handler
     def post(self, request):
         result = services.merge_guest_cart(user=request.user, guest_token=request.headers.get("X-Cart-Token"))
         result["cart"] = CartReadSerializer(result["cart"], context={"request": request}).data
@@ -396,6 +418,7 @@ class CartMergeView(CartBaseAPIView):
 
 # Wishlist Views
 
+# Wishlist Endpoint
 class WishlistView(CartBaseAPIView):
     """Retrieve the authenticated customer's persistent Wishlist."""
 
@@ -411,11 +434,13 @@ class WishlistView(CartBaseAPIView):
         },
         operation_id="v1_wishlist_retrieve",
     )
+    # GET Handler
     def get(self, request):
         wishlist = services.get_wishlist(user=request.user)
         return self._serialize_payload(WishlistReadSerializer, wishlist, request)
 
 
+# Wishlist Items Endpoint
 class WishlistItemsView(CartBaseAPIView):
     """Idempotently save a product or variant to the customer's Wishlist."""
 
@@ -434,6 +459,7 @@ class WishlistItemsView(CartBaseAPIView):
         },
         operation_id="v1_wishlist_items_add",
     )
+    # POST Handler
     def post(self, request):
         serializer = AddToWishlistSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -454,6 +480,7 @@ class WishlistItemsView(CartBaseAPIView):
         )
 
 
+# Wishlist Item Detail Endpoint
 class WishlistItemDetailView(CartBaseAPIView):
     """Remove a single WishlistItem owned by the authenticated customer."""
 
@@ -471,11 +498,13 @@ class WishlistItemDetailView(CartBaseAPIView):
         },
         operation_id="v1_wishlist_items_delete",
     )
+    # Delete Enforcement
     def delete(self, request, item_id: UUID):
         services.remove_wishlist_item(user=request.user, item_id=item_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+# Wishlist Move To Cart Endpoint
 class WishlistMoveToCartView(CartBaseAPIView):
     """Atomically move a WishlistItem into the customer's Cart."""
 
@@ -496,6 +525,7 @@ class WishlistMoveToCartView(CartBaseAPIView):
         },
         operation_id="v1_wishlist_items_move_to_cart",
     )
+    # POST Handler
     def post(self, request, item_id: UUID):
         serializer = MoveToCartSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

@@ -1,0 +1,167 @@
+{
+  "info": {
+    "name": "MindManthan Admin — Gift Cards (FE-1F Phase 3)",
+    "description": "Admin Gift Card Management & Read-Only Reconciliation APIs (9 ops). Requires Bearer JWT for an unaffiliated non-superuser RBAC admin holding `gift_cards.card.view`, `gift_cards.card.manage`, or `gift_cards.reconciliation.view`. Feature-gated by `GIFT_CARDS_ENABLED` (default False).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {"key": "base_url", "value": "http://localhost:8000"},
+    {"key": "access_token", "value": ""},
+    {"key": "card_id", "value": "00000000-0000-4000-8000-000000000001"},
+    {"key": "purchase_id", "value": "00000000-0000-4000-8000-000000000001"}
+  ],
+  "item": [
+    {
+      "name": "List Gift Cards (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/?page=1&page_size=20",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", ""],
+          "query": [
+            {"key": "page", "value": "1"},
+            {"key": "page_size", "value": "20"},
+            {"key": "status", "value": "ACTIVE", "disabled": true},
+            {"key": "currency", "value": "INR", "disabled": true},
+            {"key": "customer_id", "value": "", "disabled": true},
+            {"key": "search", "value": "", "disabled": true}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get Gift Card Stats (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/stats/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "stats", ""]
+        }
+      }
+    },
+    {
+      "name": "Get Gift Card Reconciliation (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/reconciliation/?page=1&page_size=20",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "reconciliation", ""],
+          "query": [
+            {"key": "page", "value": "1"},
+            {"key": "page_size", "value": "20"},
+            {"key": "mismatches_only", "value": "false", "disabled": true}
+          ]
+        }
+      }
+    },
+    {
+      "name": "List Gift Card Purchases (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/purchases/?page=1&page_size=20",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "purchases", ""],
+          "query": [
+            {"key": "page", "value": "1"},
+            {"key": "page_size", "value": "20"},
+            {"key": "status", "value": "PENDING_PAYMENT", "disabled": true}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get Gift Card Purchase Detail (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/purchases/{{purchase_id}}/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "purchases", "{{purchase_id}}", ""]
+        }
+      }
+    },
+    {
+      "name": "Get Gift Card Detail (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/{{card_id}}/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "{{card_id}}", ""]
+        }
+      }
+    },
+    {
+      "name": "List Gift Card Transactions (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/{{card_id}}/transactions/?page=1&page_size=20",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "{{card_id}}", "transactions", ""],
+          "query": [
+            {"key": "page", "value": "1"},
+            {"key": "page_size", "value": "20"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Suspend Gift Card (Admin)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Suspicious purchase pattern investigation.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/{{card_id}}/suspend/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "{{card_id}}", "suspend", ""]
+        }
+      }
+    },
+    {
+      "name": "Reactivate Gift Card (Admin)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Investigation cleared by risk team.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/gift-cards/{{card_id}}/reactivate/",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "admin", "gift-cards", "{{card_id}}", "reactivate", ""]
+        }
+      }
+    }
+  ]
+}

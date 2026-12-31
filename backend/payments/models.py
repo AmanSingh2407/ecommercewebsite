@@ -1,5 +1,6 @@
 """Financial evidence only. No gateway calls, Order projections or inventory side effects."""
 from decimal import Decimal
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -7,17 +8,20 @@ from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Round
+from django.utils import timezone
 
 from catalog.models import validate_iso_4217_currency
 from core.models import BaseModel
 from orders.models import Order, PaymentMethod
 
 
+# Gateway Mode
 class GatewayMode(models.TextChoices):
     TEST = "TEST"
     LIVE = "LIVE"
 
 
+# Payment Status
 class PaymentStatus(models.TextChoices):
     PENDING = "PENDING"
     AUTHORIZED = "AUTHORIZED"
@@ -29,6 +33,7 @@ class PaymentStatus(models.TextChoices):
     REFUNDED = "REFUNDED"
 
 
+# Gateway Order State
 class GatewayOrderState(models.TextChoices):
     NOT_REQUIRED = "NOT_REQUIRED"
     NOT_STARTED = "NOT_STARTED"
@@ -38,6 +43,7 @@ class GatewayOrderState(models.TextChoices):
     FAILED = "FAILED"
 
 
+# Attempt Status
 class AttemptStatus(models.TextChoices):
     CREATED = "CREATED"
     PENDING = "PENDING"
@@ -49,12 +55,14 @@ class AttemptStatus(models.TextChoices):
     UNKNOWN = "UNKNOWN"
 
 
+# Verification Source
 class VerificationSource(models.TextChoices):
     CALLBACK = "CALLBACK"
     WEBHOOK = "WEBHOOK"
     RECONCILIATION = "RECONCILIATION"
 
 
+# Event Status
 class EventStatus(models.TextChoices):
     RECEIVED = "RECEIVED"
     PROCESSING = "PROCESSING"
@@ -64,6 +72,7 @@ class EventStatus(models.TextChoices):
     DEAD_LETTER = "DEAD_LETTER"
 
 
+# Collection Status
 class CollectionStatus(models.TextChoices):
     RECORDED = "RECORDED"
     VERIFIED = "VERIFIED"
@@ -72,6 +81,7 @@ class CollectionStatus(models.TextChoices):
     REJECTED = "REJECTED"
 
 
+# Refund Status
 class RefundStatus(models.TextChoices):
     REQUESTED = "REQUESTED"
     APPROVED = "APPROVED"
@@ -84,6 +94,7 @@ class RefundStatus(models.TextChoices):
     UNKNOWN = "UNKNOWN"
 
 
+# Refund Channel
 class RefundChannel(models.TextChoices):
     ORIGINAL_GATEWAY = "ORIGINAL_GATEWAY"
     MANUAL = "MANUAL"
@@ -116,6 +127,7 @@ def _minor(name):
     return _check(name, Q(amount_minor=Round(F("amount") * 100, 0)))
 
 
+# Present
 def _present(*fields):
     condition = Q()
     for field in fields:
@@ -133,6 +145,7 @@ _code = RegexValidator(r"^[A-Za-z0-9_.:-]+\Z", "Only a normalized code is permit
 _gateway = _present("gateway", "gateway_mode") & ~Q(gateway="") & Q(gateway_mode__in=GatewayMode.values)
 
 
+# Evidence
 class _Evidence(BaseModel):
     """Normal saves validate snapshots. Bulk writes and raw SQL bypass these Python guards."""
     frozen = ()
@@ -141,6 +154,7 @@ class _Evidence(BaseModel):
     class Meta:
         abstract = True
 
+    # Field Validation
     def clean_fields(self, exclude=None):
         for field in self._meta.fields:
             if field.name in (exclude or ()):
@@ -157,6 +171,7 @@ class _Evidence(BaseModel):
                     raise ValidationError({field.name: "Blank identifier or code."})
         super().clean_fields(exclude=exclude)
 
+    # Model Validation
     def clean(self):
         super().clean()
         if hasattr(self, "amount_minor"):
@@ -169,6 +184,7 @@ class _Evidence(BaseModel):
                 if field == "created_at" or field in self.frozen or old[field] is not None:
                     _require(old[field] == getattr(self, field), f"{field} is immutable.")
 
+    # Save Enforcement
     def save(self, **kwargs):
         if self._state.adding:
             kwargs["force_insert"] = True
@@ -184,10 +200,12 @@ class _Evidence(BaseModel):
             kwargs["update_fields"] = fields
         return super().save(**kwargs)
 
+    # Delete Enforcement
     def delete(self, **kwargs):
         raise ValidationError("Financial evidence cannot be deleted.")
 
 
+# Request Evidence
 class _RequestEvidence(_Evidence):
     idempotency_key = models.CharField(max_length=128)
     request_fingerprint = models.CharField(max_length=64, validators=[_digest])
@@ -197,6 +215,7 @@ class _RequestEvidence(_Evidence):
         abstract = True
 
 
+# Authoritative Payment Obligation (One Per Order)
 class Payment(_Evidence):
     Status = PaymentStatus
     order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="payment")
@@ -267,12 +286,14 @@ class Payment(_Evidence):
             _check("pay_review_reason", Q(reconciliation_required=False) | ~Q(reconciliation_reason="")),
         ]
 
+    # Save Enforcement
     def save(self, **kwargs):
         raise ValidationError("Use the payment service for financial changes.")
 
     def _save_financial_state(self):
         return super().save()
 
+    # Model Validation
     def clean(self):
         super().clean()
         if self.order_id:
@@ -295,6 +316,7 @@ def _match_gateway(obj, payment):
              "Gateway or mode mismatch.")
 
 
+# Provider Payment Attempt & Verification Evidence
 class PaymentAttempt(_RequestEvidence):
     """Discovered attempts use a stable provider-derived request identity."""
     Status = AttemptStatus
@@ -337,6 +359,7 @@ class PaymentAttempt(_RequestEvidence):
         constraints = [
             models.UniqueConstraint(fields=["payment", "attempt_number"], name="attempt_sequence_uniq"),
             models.UniqueConstraint(fields=["payment", "idempotency_key"], name="attempt_request_uniq"),
+            models.UniqueConstraint(fields=["payment", "id"], name="pay_attempt_pair_uniq"),
             models.UniqueConstraint(fields=["payment"], condition=Q(is_settlement=True), name="attempt_winner_uniq"),
             _external_unique("attempt_provider_id_uniq", "gateway_payment_id"),
             _minor("attempt_minor_exact"),
@@ -358,12 +381,14 @@ class PaymentAttempt(_RequestEvidence):
             _check("attempt_fail_time", ~Q(status="FAILED") | _present("failed_at")),
         ]
 
+    # Save Enforcement
     def save(self, **kwargs):
         raise ValidationError("Use the trusted payment evidence service.")
 
     def _save_financial_state(self):
         return super().save()
 
+    # Model Validation
     def clean(self):
         super().clean()
         payment = _linked_payment(self)
@@ -382,6 +407,7 @@ class PaymentAttempt(_RequestEvidence):
                      "Cannot withdraw accepted settlement.")
 
 
+# Deduplicated Signed Webhook Inbox (No Raw Bodies)
 class PaymentWebhookEvent(_Evidence):
     """Only normalized operational facts, never raw provider JSON."""
     Status = EventStatus
@@ -430,12 +456,14 @@ class PaymentWebhookEvent(_Evidence):
             _check("event_parent", Q(attempt__isnull=True) | _present("payment")),
         ]
 
+    # Save Enforcement
     def save(self, **kwargs):
         raise ValidationError("Use the trusted payment evidence service.")
 
     def _save_financial_state(self):
         return super().save()
 
+    # Model Validation
     def clean(self):
         super().clean()
         data = self.event_data
@@ -459,6 +487,7 @@ class PaymentWebhookEvent(_Evidence):
                      "Attempt mismatch.")
 
 
+# Cash-on-Delivery Collection & Verification Evidence
 class CODCollection(_RequestEvidence):
     """Preserve original collection even when disputed. Corrections need a separate audited workflow."""
     Status = CollectionStatus
@@ -511,12 +540,14 @@ class CODCollection(_RequestEvidence):
             _check("cod_dispute_reason", ~Q(status__in=["DISPUTED", "REJECTED"]) | ~Q(discrepancy_reason="")),
         ]
 
+    # Save Enforcement
     def save(self, **kwargs):
         raise ValidationError("Use the COD collection service.")
 
     def _save_financial_state(self):
         return super().save()
 
+    # Model Validation
     def clean(self):
         super().clean()
         payment = _linked_payment(self)
@@ -528,17 +559,49 @@ class CODCollection(_RequestEvidence):
             _require(not self.reconciled_at, "Unexpected reconciliation timestamp.")
 
 
-class Refund(_RequestEvidence):
-    """Future service must lock the funding source and reserve pending/unknown refunds.
+# Refund Source
+class RefundSource(models.TextChoices):
+    RETURN = "RETURN"
+    ORDER_CANCELLATION = "ORDER_CANCELLATION"
+    PARTIAL_CANCELLATION = "PARTIAL_CANCELLATION"
+    EXTRA_CAPTURE = "EXTRA_CAPTURE"  # includes duplicate captures
+    LATE_CAPTURE = "LATE_CAPTURE"
+    PAYMENT_RECONCILIATION = "PAYMENT_RECONCILIATION"
 
-    Bound aggregate refunds by each observed capture (or verified COD collection).
-    Only COD and the accepted attempt contribute to Payment.refunded_amount.
+
+# Refund Reference
+def refund_reference():
+    return "mmr_" + uuid4().hex
+
+
+# Refund Request & Immutable Financial Ledger Entry
+class Refund(_RequestEvidence):
+    """Shared ledger. Marketplace amounts reserve a verified capture at insert.
+
+    Source references are canonical UUIDs of the return, cancelled order or
+    cancelled suborder, or the non-settling capture under reconciliation.
+    COD needs separate verified collection and payout evidence before support.
     """
     Status = RefundStatus
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="refunds")
     attempt = models.ForeignKey(PaymentAttempt, on_delete=models.PROTECT, related_name="refunds",
                                 null=True, blank=True)
-    refund_number = models.CharField(max_length=40, unique=True)
+    refund_number = models.CharField(max_length=40, unique=True, default=refund_reference, editable=False)
+    return_request = models.ForeignKey("orders.ReturnRequest", models.PROTECT, null=True, blank=True,
+                                       related_name="refunds")
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, null=True, blank=True,
+                                  related_name="+")
+    closure_reason = models.CharField(max_length=255, null=True, blank=True)
+
+    # Approval is for this exact immutable request. Smaller amounts need a new request.
+    @property
+    def approved_amount(self):
+        return self.amount if self.approved_at else None
+
+    @property
+    def successfully_refunded_amount(self):
+        return self.amount if self.status == RefundStatus.PROCESSED else Decimal("0.00")
+
     channel = models.CharField(max_length=24, choices=RefundChannel.choices)
     gateway = _optional(32)
     gateway_mode = models.CharField(max_length=8, choices=GatewayMode.choices, null=True, blank=True)
@@ -561,10 +624,10 @@ class Refund(_RequestEvidence):
     failed_at = _time()
     reconciliation_required = models.BooleanField(default=False)
 
-    frozen = _RequestEvidence.frozen + ("payment_id", "attempt_id", "refund_number", "channel", "gateway",
+    frozen = _RequestEvidence.frozen + ("payment_id", "attempt_id", "return_request_id", "refund_number", "channel", "gateway",
                                         "gateway_mode", "amount", "amount_minor", "currency", "reason_code",
                                         "reason", "source_type", "source_reference", "requested_by_id", "requested_at")
-    write_once = ("gateway_refund_id", "approved_by_id", "approved_at", "processed_at", "failed_at")
+    write_once = ("closed_by_id", "closure_reason", "gateway_refund_id", "approved_by_id", "approved_at", "processed_at", "failed_at")
 
     class Meta:
         indexes = [
@@ -595,9 +658,24 @@ class Refund(_RequestEvidence):
             _check("refund_unknown", ~Q(status="UNKNOWN") | Q(reconciliation_required=True)),
         ]
 
+    # Model Validation
     def clean(self):
         super().clean()
         payment = _linked_payment(self)
+        if payment.order.order_scope == Order.Scope.MARKETPLACE:
+            _require(self.channel == RefundChannel.ORIGINAL_GATEWAY and self.source_type in RefundSource.values,
+                     "Marketplace refunds require a supported online source.")
+            _require((self.source_type == RefundSource.RETURN) == bool(self.return_request_id),
+                     "Return linkage must match the refund source.")
+            _require(self.currency == payment.currency, "Refund currency mismatch.")
+            source_id = {
+                RefundSource.RETURN: self.return_request_id,
+                RefundSource.ORDER_CANCELLATION: payment.order_id,
+            }.get(self.source_type, self.attempt_id)
+            if self.source_type != RefundSource.PARTIAL_CANCELLATION:
+                _require(self.source_reference == str(source_id), "Refund source reference mismatch.")
+            if self._state.adding:
+                _require(self.status == RefundStatus.REQUESTED, "Refund must start as requested.")
         if self.channel == RefundChannel.ORIGINAL_GATEWAY:
             _match_gateway(self, payment)
             capture = PaymentAttempt.objects.filter(pk=self.attempt_id, payment=payment,
@@ -605,7 +683,143 @@ class Refund(_RequestEvidence):
             _require(capture and capture.gateway_verified_at and capture.observed_currency == self.currency
                      and isinstance(self.amount_minor, int) and self.amount_minor <= capture.observed_amount_minor,
                      "Refund must match a verified capture and its observed value.")
+            if payment.order.order_scope == Order.Scope.MARKETPLACE:
+                recovery = self.source_type in (
+                    RefundSource.EXTRA_CAPTURE, RefundSource.LATE_CAPTURE, RefundSource.PAYMENT_RECONCILIATION,
+                )
+                _require(capture.is_settlement != recovery and (not recovery or capture.reconciliation_required),
+                         "Refund source does not match the capture role.")
         else:
             _require(payment.method == PaymentMethod.COD and self.currency == payment.currency
                      and isinstance(self.amount, Decimal) and self.amount <= payment.captured_amount, "Invalid manual COD refund.")
 
+
+# Refund Record
+class _RefundRecord(_Evidence):
+    """Append-only marketplace refund evidence."""
+
+    class Meta:
+        abstract = True
+
+    # Save Enforcement
+    def save(self, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Refund evidence is append-only.")
+        super().save(**kwargs)
+
+
+# Seller- & Item-Level Refund Attribution
+class RefundAllocation(_RefundRecord):
+    """Seller attribution in the parent refund currency. No live catalog lookups."""
+    refund = models.ForeignKey(Refund, models.PROTECT, related_name="allocations", db_index=False)
+    suborder = models.ForeignKey("orders.VendorSubOrder", models.PROTECT, related_name="refund_allocations")
+    order_item = models.ForeignKey("orders.OrderItem", models.PROTECT, null=True, blank=True,
+                                   related_name="refund_allocations")
+    return_item = models.ForeignKey("orders.ReturnItem", models.PROTECT, null=True, blank=True,
+                                    related_name="refund_allocations")
+    quantity = models.PositiveIntegerField(default=0)
+    product_amount = _money(default=Decimal("0"))
+    tax_amount = _money(default=Decimal("0"))
+    shipping_amount = _money(default=Decimal("0"))
+    shipping_tax = _money(default=Decimal("0"))
+    coupon_discount = _money(default=Decimal("0"))
+    amount = _money()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["refund", "order_item"], name="rf_line_once"),
+            models.UniqueConstraint(fields=["refund", "suborder"], condition=Q(order_item__isnull=True),
+                                    name="rf_shipping_once"),
+            _check("rf_allocation_nonnegative", Q(product_amount__gte=0, tax_amount__gte=0,
+                   shipping_amount__gte=0, shipping_tax__gte=0, coupon_discount__gte=0, amount__gt=0)),
+            _check("rf_allocation_kind",
+                   Q(order_item__isnull=True, return_item__isnull=True, quantity=0, product_amount=0,
+                     tax_amount=0, coupon_discount=0)
+                   | Q(order_item__isnull=False, quantity__gt=0, shipping_amount=0, shipping_tax=0)),
+            _check("rf_allocation_total", Q(amount=Round(F("product_amount") + F("tax_amount")
+                   + F("shipping_amount") + F("shipping_tax") - F("coupon_discount"), 2))),
+        ]
+
+
+# Single Dispatch Intent Per Refund Authorization
+class RefundAttempt(_RefundRecord):
+    """One dispatch intent per authorization. Transport retries reuse this identity.
+
+    Gateway, payment identifier, currency and amount derive from refund.attempt
+    and refund. A confirmed failure requires a fresh authorization to try again.
+    """
+    refund = models.OneToOneField(Refund, models.PROTECT, related_name="dispatch")
+    account_ref = models.CharField(max_length=80, validators=[_code])
+    provider_key = models.CharField(max_length=128, null=True, blank=True, validators=[_code])
+    request_fingerprint = models.CharField(max_length=64, validators=[_digest])
+    initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, related_name="+")
+    initiated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["refund", "id"], name="rf_attempt_pair_uniq"),
+            models.UniqueConstraint(fields=["account_ref", "provider_key"], condition=Q(provider_key__isnull=False),
+                                    name="rf_provider_request_once"),
+            _check("rf_intent_identity", Q(request_fingerprint__regex=r"^[0-9a-f]{64}$",
+                   account_ref__regex=r"^[A-Za-z0-9_.:-]+$")
+                   & (Q(provider_key__isnull=True) | Q(provider_key__regex=r"^[A-Za-z0-9_.:-]+$"))),
+        ]
+
+    @property
+    def status(self):
+        return self.refund.status
+
+
+# Append-Only Provider Refund Observations
+class RefundReconciliation(_RefundRecord):
+    """Normalized observations. Only verified provider reads can finalize an intent."""
+    class Source(models.TextChoices):
+        PROVIDER_READ = "PROVIDER_READ"
+        SUBMISSION = "SUBMISSION"
+        TRANSPORT = "TRANSPORT"
+        WEBHOOK = "WEBHOOK"
+
+    attempt = models.ForeignKey(RefundAttempt, models.PROTECT, related_name="observations", db_index=False)
+    event_reference = models.CharField(max_length=128, validators=[_code])
+    source = models.CharField(max_length=20, choices=Source)
+    outcome = models.CharField(max_length=16, choices=[(x, x) for x in ("UNKNOWN", "PENDING", "FAILED", "PROCESSED")])
+    observed_payment_id = _optional()
+    observed_amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    observed_currency = _optional(3)
+    gateway_refund_id = _optional()
+    failure_code = models.CharField(max_length=100, blank=True, validators=[_code])
+    observed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["attempt", "event_reference"], name="rf_observation_once"),
+            _check("rf_observation_data", Q(source__in=["PROVIDER_READ", "SUBMISSION", "TRANSPORT", "WEBHOOK"],
+                   outcome__in=["UNKNOWN", "PENDING", "FAILED", "PROCESSED"],
+                   event_reference__regex=r"^[A-Za-z0-9_.:-]+$", failure_code__regex=r"^[A-Za-z0-9_.:-]*$")
+                   & (Q(gateway_refund_id__isnull=True) | Q(gateway_refund_id__regex=r"^[A-Za-z0-9_.:-]+$"))),
+            _check("rf_confirm_final", Q(outcome__in=["UNKNOWN", "PENDING"])
+                   | Q(source="PROVIDER_READ", gateway_refund_id__isnull=False)),
+            _check("rf_transport_unknown", ~Q(source="TRANSPORT") | Q(outcome="UNKNOWN")),
+            _check("rf_failure_reason", ~Q(outcome="FAILED") | ~Q(failure_code="")),
+        ]
+        indexes = [models.Index(fields=["attempt", "-observed_at"], name="rf_latest_observation")]
+
+
+# Trigger-Generated Refund Status Audit Trail
+class RefundStatusHistory(_RefundRecord):
+    """Written only by the PostgreSQL status trigger."""
+    refund = models.ForeignKey(Refund, models.PROTECT, related_name="history", db_index=False)
+    attempt = models.ForeignKey(RefundAttempt, models.PROTECT, related_name="history", null=True, blank=True)
+    previous_status = models.CharField(max_length=32, blank=True, choices=RefundStatus)
+    new_status = models.CharField(max_length=32, choices=RefundStatus)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT, null=True, blank=True, related_name="+")
+    reason = models.CharField(max_length=255)
+    event_source = models.CharField(max_length=24)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["refund", "created_at", "id"], name="rf_history_time")]
+
+    # Save Enforcement
+    def save(self, **kwargs):
+        raise ValidationError("Refund history is generated by the database.")

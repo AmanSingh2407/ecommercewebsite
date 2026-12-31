@@ -27,6 +27,7 @@ router.register(r"attribute-options", AttributeOptionViewSet, basename="attribut
 router.register(r"category-attributes", CategoryAttributeViewSet, basename="category-attribute")
 router.register(r"variants", ProductVariantViewSet, basename="variant")
 
+# Catalog URL Routes
 urlpatterns = [
     path("", include(router.urls)),
 ]

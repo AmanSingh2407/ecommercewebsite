@@ -25,6 +25,7 @@ from .services import preview_checkout
 
 @override_settings(CHECKOUT_QUOTE_SIGNING_KEY=token_urlsafe(32), CHECKOUT_QUOTE_TTL_SECONDS=300,
                    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+# Checkout Tests
 class CheckoutTests(Fixtures, APITestCase):
     url = "/api/v1/checkout/"
     preview_url = url + "preview/"

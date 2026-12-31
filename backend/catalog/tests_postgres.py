@@ -41,6 +41,7 @@ User = get_user_model()
     connection.vendor == "postgresql",
     "PostgreSQL constraint tests require PostgreSQL database backend.",
 )
+# Catalog Pricing Postgres Constraints Test Case
 class CatalogPricingPostgresConstraintsTestCase(TransactionTestCase):
     """Verifies PostgreSQL partial unique indexes and CHECK constraints for Catalog pricing."""
 
@@ -624,6 +625,7 @@ class CatalogPricingPostgresConstraintsTestCase(TransactionTestCase):
     connection.vendor == "postgresql",
     "PostgreSQL hardening tests require PostgreSQL database backend.",
 )
+# Catalog Hardening Postgres Test Case
 class CatalogHardeningPostgresTestCase(TransactionTestCase):
     """PostgreSQL constraints, composite FKs, scoped primary images, indexes, and search eligibility."""
 

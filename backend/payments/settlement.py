@@ -21,6 +21,7 @@ from .models import (AttemptStatus as A, GatewayOrderState as G, Payment, Paymen
 from .services import PaymentError, _actor, _atomic, _require, _validate_snapshot
 
 
+# Audit
 def _audit(actor, obj, action):
     if actor is not None:
         LogEntry.objects.create(user_id=actor.pk, content_type=ContentType.objects.get_for_model(obj),
@@ -34,6 +35,7 @@ def _staff(actor, permission, *, lock=False):
     return user
 
 
+# Lookup
 def _lookup(order, actor, gateway, source, *, lock=False):
     orders_qs, payments = Order.objects.all(), Payment.objects.all()
     if source == Source.CALLBACK:
@@ -46,7 +48,7 @@ def _lookup(order, actor, gateway, source, *, lock=False):
     if lock:
         orders_qs = orders_qs.select_for_update()
         payments = payments.select_for_update()
-    current = orders_qs.filter(pk=getattr(order, "pk", order)).first()
+    current = orders_qs.filter(pk=getattr(order, "pk", order), order_scope=Order.Scope.LEGACY).first()
     _require(current is not None, "payment_unavailable")
     payment = payments.filter(order=current, gateway=gateway.name, gateway_mode=gateway.mode,
                               method=PaymentMethod.ONLINE).first()
@@ -61,6 +63,7 @@ def _matches(payment, remote):
             and remote.amount_minor == payment.amount_minor)
 
 
+# Fetch
 def _fetch(gateway, payment, payment_id):
     _outside_transaction()
     _require(payment.gateway_order_state == G.CREATED and payment.gateway_order_id, "gateway_order_missing")
@@ -71,6 +74,7 @@ def _fetch(gateway, payment, payment_id):
     return observed, remote
 
 
+# Identity
 def _identity(payment, payment_id):
     attempts = PaymentAttempt.objects.filter(payment=payment)
     row = attempts.select_for_update().filter(gateway_payment_id=payment_id).first()
@@ -86,6 +90,7 @@ def _identity(payment, payment_id):
     return row
 
 
+# Unverified
 @_atomic
 def _unverified(snapshot, gateway, payment_id, source, actor=None):
     """An authenticated identifier survived a failed lookup. Do not invent financial facts."""
@@ -100,6 +105,7 @@ def _unverified(snapshot, gateway, payment_id, source, actor=None):
         _audit(actor, row, "Provider lookup pending")
 
 
+# Attempt
 def _attempt(payment, observed, source, now):
     row = _identity(payment, observed.payment_id)
     if source == Source.CALLBACK and not row.signature_verified_at:
@@ -111,6 +117,7 @@ def _attempt(payment, observed, source, now):
     return row
 
 
+# Review
 def _review(payment, row, reason):
     row.reconciliation_required = True
     row._save_financial_state()
@@ -121,6 +128,7 @@ def _review(payment, row, reason):
     return row
 
 
+# Allocate
 def _allocate(order, payment, row, now):
     # Persist the actual capture first. An unavailable reservation must not erase evidence.
     row.reconciliation_required = True
@@ -148,6 +156,7 @@ def _allocate(order, payment, row, now):
     return row
 
 
+# Apply
 @_atomic
 def _apply(snapshot, gateway, observed, remote, source, actor=None):
     order, payment = _lookup(snapshot.order_id, actor, gateway, source, lock=True)
@@ -203,6 +212,7 @@ def _apply(snapshot, gateway, observed, remote, source, actor=None):
     return row
 
 
+# Legacy Payment Verification & Atomic Settlement
 def verify_payment(*, order, actor, reported_order_id, payment_id, signature):
     """Internal customer callback. A signature alone is never sufficient."""
     _outside_transaction()
@@ -219,6 +229,7 @@ def verify_payment(*, order, actor, reported_order_id, payment_id, signature):
     return _apply(payment, gateway, observed, remote, Source.CALLBACK, actor)
 
 
+# Reconcile Online Payment
 def reconcile_online_payment(*, order, actor, payment_id):
     """Permissioned recovery after missed notifications. No manual paid override."""
     _outside_transaction()
@@ -228,6 +239,7 @@ def reconcile_online_payment(*, order, actor, payment_id):
     return _apply(payment, gateway, observed, remote, Source.RECONCILIATION, actor)
 
 
+# Recover Gateway Order
 def recover_gateway_order(*, order, actor, gateway_order_id):
     """Associate a known provider order after an uncertain create. Never issue another POST."""
     _outside_transaction()
@@ -238,6 +250,7 @@ def recover_gateway_order(*, order, actor, gateway_order_id):
     return _recover(order, actor, gateway, snapshot, gateway_order_id, remote)
 
 
+# Recover
 @_atomic
 def _recover(order, actor, gateway, snapshot, gateway_order_id, remote):
     _, payment = _lookup(order, actor, gateway, Source.RECONCILIATION, lock=True)
@@ -255,6 +268,7 @@ def _recover(order, actor, gateway, snapshot, gateway_order_id, remote):
     return payment.pk
 
 
+# Inspect
 @_atomic
 def _inspect(order, actor, gateway):
     current, payment = _lookup(order, actor, gateway, Source.RECONCILIATION, lock=True)
@@ -291,6 +305,7 @@ def _inspect(order, actor, gateway):
     return "LOOKUP", payment.gateway_order_id
 
 
+# Reconcile Batch
 def reconcile_batch(*, actor, after=None, limit=None):
     """Bounded keyset scan of existing obligations. No capture, creation or forced allocation."""
     _outside_transaction()

@@ -25,6 +25,7 @@ from catalog.services import DynamicAttributeValidationService
 User = get_user_model()
 
 
+# Category API Test Case
 class CategoryAPITestCase(APITestCase):
     """
     Comprehensive test suite for Category CRUD APIs:
@@ -264,6 +265,7 @@ def create_test_image(filename="test.png", format="PNG"):
     return SimpleUploadedFile(filename, file_io.read(), content_type=f"image/{format.lower()}")
 
 
+# Brand API Test Case
 class BrandAPITestCase(APITestCase):
     """
     Comprehensive test suite for Brand CRUD APIs:
@@ -551,6 +553,7 @@ class BrandAPITestCase(APITestCase):
 # PRODUCT API TESTS
 # ============================================================================
 
+# Product API Test Case
 class ProductAPITestCase(APITestCase):
     """
     Comprehensive test suite for Product CRUD APIs:
@@ -979,6 +982,7 @@ class ProductAPITestCase(APITestCase):
 # PRODUCT IMAGE API TESTS
 # ============================================================================
 
+# Product Image API Test Case
 class ProductImageAPITestCase(APITestCase):
     """
     Comprehensive test suite for Product Image management APIs:
@@ -1154,6 +1158,7 @@ class ProductImageAPITestCase(APITestCase):
         self.assertEqual(res_delete.status_code, status.HTTP_404_NOT_FOUND)
 
 
+# Dynamic Catalog And Variant API Test Case
 class DynamicCatalogAndVariantAPITestCase(APITestCase):
     """
     Comprehensive test suite for Phase 2-9: Dynamic Attributes, Categories,
@@ -1565,6 +1570,7 @@ class DynamicCatalogAndVariantAPITestCase(APITestCase):
         self.assertEqual(res_4g.data["results"][0]["sku"], "P-4G")
 
 
+# Brand Optional Fields And Product Creation Flow Test Case
 class BrandOptionalFieldsAndProductCreationFlowTestCase(APITestCase):
     """
     Tests verifying minimal Brand creation, removed SEO/website fields absence,
@@ -1778,6 +1784,7 @@ class BrandOptionalFieldsAndProductCreationFlowTestCase(APITestCase):
         self.assertEqual(res_v2.data["combination_key"], "color_dyn:natural_titanium|storage:512gb")
 
 
+# Catalog Pricing Integration Test Case
 class CatalogPricingIntegrationTestCase(APITestCase):
     """Comprehensive tests for TaxRate, ProductPrice, calculations, unified APIs, RBAC, filters, and performance."""
 
@@ -2834,6 +2841,7 @@ class CatalogPricingIntegrationTestCase(APITestCase):
         self.assertTrue(any("Concurrent pricing violation" in m for m in msgs))
 
 
+# Catalog Hardening Integration Test Case
 class CatalogHardeningIntegrationTestCase(APITestCase):
     """Regression suite for Phases 1-7: Image scopes, composite ownership, attributes, media lengths, search, and RBAC."""
 
@@ -3196,7 +3204,5 @@ class CatalogHardeningIntegrationTestCase(APITestCase):
             ).status_code,
             status.HTTP_403_FORBIDDEN,
         )
-
-
 
 

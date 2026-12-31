@@ -2,22 +2,74 @@
   "info": {
     "name": "MindManthan - Authentication",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Select a private copy of the example environment. Populate variables before sending. COD only. Use a fresh idempotency_key per purchase and reuse for retries. Send individual requests against a development database. Do not run all folders."
+    "description": "Workspace OpenAPI templates. Use private variables, synthetic fixtures and individual requests only. Do not run as a batch."
   },
   "auth": {
     "type": "bearer",
     "bearer": [
       {
         "key": "token",
-        "type": "string",
-        "value": "{{access_token}}"
+        "value": "{{access_token}}",
+        "type": "string"
       }
     ]
   },
   "variable": [
     {
+      "key": "access_token",
+      "value": ""
+    },
+    {
       "key": "base_url",
       "value": "http://localhost:8000"
+    },
+    {
+      "key": "challenge_id",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "first_name",
+      "value": ""
+    },
+    {
+      "key": "id_token",
+      "value": ""
+    },
+    {
+      "key": "new_password",
+      "value": ""
+    },
+    {
+      "key": "old_password",
+      "value": ""
+    },
+    {
+      "key": "otp",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "phone",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "uid",
+      "value": ""
     }
   ],
   "item": [
@@ -41,11 +93,16 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Allows an authenticated user to change their password.\nInvalidates outstanding JWT sessions upon successful update.\nOpenAPI: v1_accounts_change_password_create\nResponses: 200\nWritable fields: old_password, new_password, new_password_confirm",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_change_password_create\n\nAllows an authenticated user to change their password.\nInvalidates outstanding JWT sessions upon successful update.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\",\n  \"old_password\": \"{{password}}\"\n}",
+              "raw": "{\n  \"old_password\": \"{{old_password}}\",\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -71,8 +128,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Generates a secure password reset token and dispatches reset instructions.\nPrevents email enumeration by returning a generic success message.\nOpenAPI: v1_accounts_forgot_password_create\nResponses: 200\nWritable fields: email",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_forgot_password_create\n\nGenerates a secure password reset token and dispatches reset instructions.\nPrevents email enumeration by returning a generic success message.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -104,14 +166,19 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Authenticates or registers a customer using Google OAuth 2.0 ID Token.\nValidates token signature and issuer against Google's tokeninfo endpoint,\nlinks existing accounts safely by verified email, and returns MindManthan JWT tokens.\nOpenAPI: v1_accounts_google_create\nResponses: 200, 400\nWritable fields: id_token",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_google_create\n\nAuthenticates or registers a customer using Google OAuth 2.0 ID Token.\nValidates token signature and issuer against Google's tokeninfo endpoint,\nlinks existing accounts safely by verified email, and returns MindManthan JWT tokens.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id_token\": \"{{google_id_token}}\"\n}",
+              "raw": "{\n  \"id_token\": \"{{id_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -153,8 +220,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Authenticates user with email and password.\nEnforces account status (active/suspended/blocked) and temporary lockout.\nReturns access token, refresh token, and user roles.\nOpenAPI: v1_accounts_login_create\nResponses: 200\nWritable fields: email, password",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_login_create\n\nAuthenticates user with email and password.\nEnforces account status (active/suspended/blocked) and temporary lockout.\nReturns access token, refresh token, and user roles.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -203,8 +275,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Step 1 of Two-Step Login: Verifies email & password credentials,\nvalidates that the user holds a verified phone number, and dispatches a 6-digit OTP challenge.\nDoes NOT issue final JWT tokens.\nOpenAPI: v1_accounts_login_otp_create\nResponses: 200, 400\nWritable fields: email, password",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_login_otp_create\n\nStep 1 of Two-Step Login: Verifies email & password credentials,\nvalidates that the user holds a verified phone number, and dispatches a 6-digit OTP challenge.\nDoes NOT issue final JWT tokens.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -254,8 +331,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Resends a new 6-digit OTP code for an active login challenge.\nEnforces a strict 60-second cooldown between resend requests.\nOpenAPI: v1_accounts_login_otp_resend_create\nResponses: 200, 400\nWritable fields: challenge_id",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_login_otp_resend_create\n\nResends a new 6-digit OTP code for an active login challenge.\nEnforces a strict 60-second cooldown between resend requests.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -305,14 +387,19 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Step 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.\nEnforces maximum 5 attempts. Issues final JWT access and refresh tokens upon success.\nOpenAPI: v1_accounts_login_otp_verify_create\nResponses: 200, 400\nWritable fields: challenge_id, otp",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_login_otp_verify_create\n\nStep 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.\nEnforces maximum 5 attempts. Issues final JWT access and refresh tokens upon success.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\",\n  \"otp\": \"{{otp_code}}\"\n}",
+              "raw": "{\n  \"challenge_id\": \"{{challenge_id}}\",\n  \"otp\": \"{{otp}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -354,8 +441,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Logs out the user by blacklisting their provided refresh token.\nOpenAPI: v1_accounts_logout_create\nResponses: 200\nWritable fields: refresh",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_logout_create\n\nLogs out the user by blacklisting their provided refresh token.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}",
@@ -400,8 +492,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Generates and dispatches a 6-digit numeric OTP code to the user's phone.\nEnforces a strict 60-second cooldown between requests.\nOpenAPI: v1_accounts_otp_send_create\nResponses: 200\nWritable fields: phone",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_otp_send_create\n\nGenerates and dispatches a 6-digit numeric OTP code to the user's phone.\nEnforces a strict 60-second cooldown between requests.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
@@ -431,11 +528,16 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Validates a 6-digit OTP code against the secure hashed cache.\nEnforces a maximum of 3 failed attempts before token invalidation.\nOpenAPI: v1_accounts_otp_verify_create\nResponses: 200\nWritable fields: otp",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_otp_verify_create\n\nValidates a 6-digit OTP code against the secure hashed cache.\nEnforces a maximum of 3 failed attempts before token invalidation.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"otp\": \"{{otp_code}}\"\n}",
+              "raw": "{\n  \"otp\": \"{{otp}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -462,7 +564,7 @@
               ]
             },
             "header": [],
-            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_retrieve\nResponses: 200"
+            "description": "v1_accounts_profile_retrieve\n\nRetrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
           }
         },
         {
@@ -482,8 +584,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_update\nResponses: 200\nWritable fields: first_name, last_name, phone",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_profile_update\n\nRetrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"first_name\": \"{{first_name}}\"\n}",
@@ -512,8 +619,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Retrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nOpenAPI: v1_accounts_profile_partial_update\nResponses: 200\nWritable fields: first_name, last_name, phone",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_profile_partial_update\n\nRetrieves or updates the authenticated user's profile.\nReturns contact details and active assigned roles.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"first_name\": \"{{first_name}}\"\n}",
@@ -542,8 +654,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Public customer registration endpoint.\nCreates a new customer identity without multi-tenant constraints.\nDispatches email verification token upon creation.\nOpenAPI: v1_accounts_register_create\nResponses: 201\nWritable fields: email, first_name, last_name, phone, password, password2",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_register_create\n\nPublic customer registration endpoint.\nCreates a new customer identity without multi-tenant constraints.\nDispatches email verification token upon creation.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -575,8 +692,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Dispatches a new email verification link to an unverified user.\nAlways returns 200 OK with a generic message to prevent account enumeration.\nOpenAPI: v1_accounts_resend_verification_create\nResponses: 200\nWritable fields: email",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_resend_verification_create\n\nDispatches a new email verification link to an unverified user.\nAlways returns 200 OK with a generic message to prevent account enumeration.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -608,14 +730,19 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Validates a cryptographic reset token and sets a new password.\nOpenAPI: v1_accounts_reset_password_create\nResponses: 200\nWritable fields: uid, token, new_password, new_password_confirm",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_reset_password_create\n\nValidates a cryptographic reset token and sets a new password.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\",\n  \"token\": \"{{verification_token}}\",\n  \"uid\": \"{{uid}}\"\n}",
+              "raw": "{\n  \"uid\": \"{{uid}}\",\n  \"token\": \"{{token}}\",\n  \"new_password\": \"{{new_password}}\",\n  \"new_password_confirm\": \"{{new_password}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -642,8 +769,13 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Refreshes an expired JWT access token using a valid refresh token.\nOpenAPI: v1_accounts_token_refresh_create\nResponses: 200\nWritable fields: refresh",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_token_refresh_create\n\nRefreshes an expired JWT access token using a valid refresh token.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
@@ -679,7 +811,7 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{base_url}}/api/v1/accounts/verify-email/?token={{verification_token}}",
+              "raw": "{{base_url}}/api/v1/accounts/verify-email/",
               "host": [
                 "{{base_url}}"
               ],
@@ -689,17 +821,10 @@
                 "accounts",
                 "verify-email",
                 ""
-              ],
-              "query": [
-                {
-                  "key": "token",
-                  "value": "{{verification_token}}",
-                  "disabled": false
-                }
               ]
             },
             "header": [],
-            "description": "Validates a cryptographic email verification token and marks user's email as verified.\nSupports GET query parameters (?token=...) or POST body ({\"token\": ...}).\nOpenAPI: v1_accounts_verify_email_retrieve\nResponses: 200",
+            "description": "v1_accounts_verify_email_retrieve\n\nPOST a registration OTP for verification and login. Signed links only verify.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             }
@@ -722,20 +847,126 @@
                 ""
               ]
             },
-            "header": [],
-            "description": "Validates a cryptographic email verification token and marks user's email as verified.\nSupports GET query parameters (?token=...) or POST body ({\"token\": ...}).\nOpenAPI: v1_accounts_verify_email_create\nResponses: 200\nWritable fields: email, otp, token",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "v1_accounts_verify_email_create\n\nPOST a registration OTP for verification and login. Signed links only verify.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp_code}}\"\n}",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"otp\": \"{{otp}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "V2 / accounts",
+      "item": [
+        {
+          "name": "accounts_profile_picture_retrieve",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile-picture",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "accounts_profile_picture_retrieve\nGet account profile picture metadata and capabilities\nAccount-scoped profile picture metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+          }
+        },
+        {
+          "name": "accounts_profile_picture_upload",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile-picture",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "accounts_profile_picture_upload\nUpload or replace account profile picture\nAccepts multipart/form-data with a single 'file' field. Executes quarantine-first validation, malware scanning, metadata-stripping image re-encoding, and rescanning. Fails closed with 503 when storage, malware scanner, or media policy limits are unconfigured.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "disabled": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "accounts_profile_picture_delete",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile-picture/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile-picture",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "accounts_profile_picture_delete\nRemove active account profile picture association\nDetaches the user's current profile picture and transitions the previous asset to DISPOSAL_PENDING without permanently deleting stored bytes (M07 unresolved).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+          }
+        },
+        {
+          "name": "accounts_profile_picture_content",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/v1/accounts/profile-picture/content/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "profile-picture",
+                "content",
+                ""
+              ]
+            },
+            "header": [],
+            "description": "accounts_profile_picture_content\nStream authenticated user's own profile picture\nAuthorized streaming download for the authenticated user's own profile picture.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
           }
         }
       ]

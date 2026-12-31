@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 # Views for Promotions & Coupons
 
 
+# Promotions Index Endpoint
 @extend_schema(exclude=True)
 class PromotionsIndexView(APIView):
     """
@@ -13,6 +14,7 @@ class PromotionsIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "promotions",

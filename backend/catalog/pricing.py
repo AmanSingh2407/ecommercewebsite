@@ -44,6 +44,7 @@ PRICING_ADVISORY_NAMESPACE = 1296912466
 STORE_CONFIG_LOCK_OBJID = 0
 
 
+# Tax Rate Lock Objid
 def _tax_rate_lock_objid(tax_rate_id) -> int:
     """Map a TaxRate UUID deterministically to a positive 31-bit integer (1..2^31-1)."""
     digest = hashlib.blake2b(str(tax_rate_id).encode("utf-8"), digest_size=4).digest()
@@ -51,6 +52,7 @@ def _tax_rate_lock_objid(tax_rate_id) -> int:
     return raw_int or 1
 
 
+# Acquire Store Config Lock
 def acquire_store_config_lock(*, exclusive: bool = False) -> None:
     """Acquire PostgreSQL transaction-level advisory lock for StoreConfig pricing policy.
 
@@ -67,6 +69,7 @@ def acquire_store_config_lock(*, exclusive: bool = False) -> None:
         )
 
 
+# Acquire Tax Rate Lock
 def acquire_tax_rate_lock(tax_rate_id, *, exclusive: bool = False) -> None:
     """Acquire PostgreSQL transaction-level advisory lock for a specific TaxRate ID."""
     if tax_rate_id is None or connection.vendor != "postgresql":
@@ -79,6 +82,7 @@ def acquire_tax_rate_lock(tax_rate_id, *, exclusive: bool = False) -> None:
         )
 
 
+# Exact Two-Decimal Monetary Rounding
 def quantize_money(amount: Decimal) -> Decimal:
     """Round a finite Decimal monetary value to 2 decimal places (ROUND_HALF_UP)."""
     try:
@@ -87,6 +91,7 @@ def quantize_money(amount: Decimal) -> Decimal:
         raise ValidationError("Calculated monetary amount exceeds supported precision.") from exc
 
 
+# To Finite Decimal
 def to_finite_decimal(value, field_name: str) -> Decimal:
     """Convert incoming numeric/string value into a non-negative finite Decimal."""
     if isinstance(value, bool):
@@ -102,6 +107,7 @@ def to_finite_decimal(value, field_name: str) -> Decimal:
     return quantize_money(dec)
 
 
+# Parse Store Pricing Settings
 def parse_store_pricing_settings(currency: str | None, tax_configuration: dict | None) -> dict:
     """Parse and validate StoreConfig currency and tax_configuration without querying DB."""
     store_currency = validate_iso_4217_currency(currency or "INR")
@@ -142,6 +148,7 @@ def parse_store_pricing_settings(currency: str | None, tax_configuration: dict |
     }
 
 
+# Store Currency & Pricing Configuration
 def get_store_pricing_settings() -> dict:
     """Read StoreConfig default currency, allowed currencies policy, and tax defaults."""
     configs = list(StoreConfig.objects.only("currency", "tax_configuration")[:2])
@@ -157,6 +164,7 @@ def get_store_pricing_settings() -> dict:
     return parse_store_pricing_settings(config.currency, config.tax_configuration)
 
 
+# Validate Currency For Store
 def validate_currency_for_store(
     currency: str | None = None,
     *,
@@ -181,6 +189,7 @@ def validate_currency_for_store(
     return normalized
 
 
+# Resolve Effective Tax And Inclusivity
 def resolve_effective_tax_and_inclusivity(
     *,
     tax_rate: TaxRate | None = None,
@@ -205,6 +214,7 @@ def resolve_effective_tax_and_inclusivity(
     return rate_pct, inclusive
 
 
+# Authoritative Tax & Price Breakdown Calculation
 def calculate_price_breakdown(
     *,
     mrp: Decimal,
@@ -257,6 +267,7 @@ def calculate_price_breakdown(
     }
 
 
+# Validate Price Within MRP
 def validate_price_within_mrp(
     *,
     mrp: Decimal,
@@ -293,17 +304,21 @@ def validate_price_within_mrp(
     return breakdown
 
 
+# Validate Active Prices For Tax Or Store Change
 def validate_active_prices_for_tax_or_store_change(
     *,
     tax_rate: TaxRate | None = None,
     store_settings: dict | None = None,
     lock: bool = False,
 ) -> None:
-    """Validate that active ProductPrice records remain within MRP and allowed currencies.
+    """Validate that active ProductPrice and VendorOfferPrice records stay valid.
 
     Called when updating a TaxRate or StoreConfig so global/tax updates cannot
-    push existing active prices above their MRP ceiling or violate currency policy.
+    push existing active prices (including active bulk tiers) above their MRP
+    ceiling or violate currency policy.
     """
+    from catalog.models import VendorOfferBulkPriceTier, VendorOfferPrice
+
     qs = ProductPrice.objects.filter(is_active=True).order_by("pk")
     if tax_rate is not None:
         qs = qs.filter(tax_rate_id=tax_rate.pk)
@@ -313,6 +328,7 @@ def validate_active_prices_for_tax_or_store_change(
 
     resolved_settings = store_settings if store_settings is not None else get_store_pricing_settings()
     allowed = resolved_settings.get("allowed_currencies")
+    err_key = "rate_percentage" if tax_rate is not None else "tax_configuration"
 
     for price_obj in qs:
         if tax_rate is None and allowed is not None and price_obj.currency not in allowed:
@@ -335,10 +351,9 @@ def validate_active_prices_for_tax_or_store_change(
                 is_tax_inclusive=price_obj.is_tax_inclusive,
                 currency=price_obj.currency,
                 store_settings=resolved_settings,
-                field_name="rate_percentage" if tax_rate is not None else "tax_configuration",
+                field_name=err_key,
             )
         except ValidationError as exc:
-            err_key = "rate_percentage" if tax_rate is not None else "tax_configuration"
             msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
             raise ValidationError(
                 {
@@ -348,7 +363,73 @@ def validate_active_prices_for_tax_or_store_change(
                 }
             ) from exc
 
+    offer_qs = VendorOfferPrice.objects.filter(is_active=True).order_by("pk")
+    if tax_rate is not None:
+        offer_qs = offer_qs.filter(tax_rate_id=tax_rate.pk)
+    if lock:
+        offer_qs = offer_qs.select_for_update(of=("self",))
+    offer_qs = offer_qs.select_related("tax_rate")
 
+    for offer_price in offer_qs:
+        if tax_rate is None and allowed is not None and offer_price.currency not in allowed:
+            raise ValidationError(
+                {
+                    "tax_configuration": (
+                        f"Active VendorOfferPrice {offer_price.pk} uses currency '{offer_price.currency}', "
+                        f"which would be disallowed by updated allowed_currencies."
+                    )
+                }
+            )
+        effective_tax = tax_rate if tax_rate is not None else (
+            offer_price.tax_rate if offer_price.tax_rate_id else None
+        )
+        try:
+            validate_price_within_mrp(
+                mrp=offer_price.mrp,
+                selling_price=offer_price.selling_price,
+                tax_rate=effective_tax,
+                is_tax_inclusive=offer_price.is_tax_inclusive,
+                currency=offer_price.currency,
+                store_settings=resolved_settings,
+                field_name=err_key,
+            )
+        except ValidationError as exc:
+            msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            raise ValidationError(
+                {
+                    err_key: (
+                        f"Update rejected because active VendorOfferPrice {offer_price.pk} would become invalid: {msg}"
+                    )
+                }
+            ) from exc
+
+        tier_qs = VendorOfferBulkPriceTier.objects.filter(offer_price_id=offer_price.pk, is_active=True).order_by("pk")
+        if lock:
+            tier_qs = tier_qs.select_for_update(of=("self",))
+        for tier in tier_qs:
+            try:
+                validate_price_within_mrp(
+                    mrp=offer_price.mrp,
+                    selling_price=tier.unit_selling_price,
+                    tax_rate=effective_tax,
+                    is_tax_inclusive=offer_price.is_tax_inclusive,
+                    currency=offer_price.currency,
+                    store_settings=resolved_settings,
+                    field_name=err_key,
+                )
+            except ValidationError as exc:
+                msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+                raise ValidationError(
+                    {
+                        err_key: (
+                            f"Update rejected because active VendorOfferBulkPriceTier {tier.pk} "
+                            f"on VendorOfferPrice {offer_price.pk} would become invalid: {msg}"
+                        )
+                    }
+                ) from exc
+
+
+# Serialize Product Price
 def serialize_product_price(
     price_obj: ProductPrice | None,
     *,
@@ -382,6 +463,7 @@ def serialize_product_price(
     return breakdown
 
 
+# Format Pricing Response
 def format_pricing_response(serialized_breakdown: dict | None) -> dict | None:
     """Format Decimal fields inside pricing breakdown to 2-decimal strings for JSON output."""
     if serialized_breakdown is None:
@@ -404,6 +486,7 @@ def format_pricing_response(serialized_breakdown: dict | None) -> dict | None:
     }
 
 
+# Select Price For Currency
 def select_price_for_currency(
     prices_iterable,
     *,
@@ -417,6 +500,7 @@ def select_price_for_currency(
     return None
 
 
+# Compute Variant Price Range
 def compute_variant_price_range(
     variants_iterable,
     *,
@@ -455,6 +539,7 @@ def compute_variant_price_range(
     }
 
 
+# Upsert Product Price
 @transaction.atomic
 def upsert_product_price(
     *,

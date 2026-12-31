@@ -22,20 +22,27 @@ RESERVED = IN_FLIGHT | {R.REQUESTED, R.APPROVED, R.PROCESSED}
 STALE = timedelta(minutes=15)
 
 
+# Visible
 def visible(actor, *, admin=False):
-    rows = Refund.objects.select_related("payment__order", "attempt")
+    rows = Refund.objects.select_related("payment__order", "attempt").filter(
+        payment__order__order_scope=Order.Scope.LEGACY,
+    )
     if admin:
         _staff(actor, "refund.view")
         return rows
     return rows.filter(payment__order__customer=_actor(actor))
 
 
+# Scope
 def _scope(payment_id, attempt_id, actor, action):
     if action != "system":
         _require(actor is not None, "forbidden")
         _staff(actor, "refund." + action, lock=True)
+    # Lock order (Order -> Payment -> PaymentAttempt -> Refund) prevents deadlocks
+    # and serializes concurrent refund reservations against the same capture.
     order_id = Payment.objects.values_list("order_id", flat=True).get(pk=payment_id)
     order = Order.objects.select_for_update().get(pk=order_id)
+    _require(order.order_scope == Order.Scope.LEGACY, "marketplace_orders_unsupported")
     _require(actor is None or actor.pk != order.customer_id, "forbidden")
     payment = Payment.objects.select_for_update().get(pk=payment_id, order=order)
     _validate_snapshot(order, payment)
@@ -70,6 +77,7 @@ def _scope(payment_id, attempt_id, actor, action):
     return order, payment, attempt, rows
 
 
+# Balance
 def _balance(attempt, rows):
     used = sum(r.amount_minor for r in rows if r.status in RESERVED or r.reconciliation_required)
     available = attempt.observed_amount_minor - used
@@ -77,12 +85,14 @@ def _balance(attempt, rows):
     return Decimal(available).scaleb(-2)
 
 
+# Refundable Balance
 @_atomic
 def refundable_balance(*, actor, payment_id, attempt_id=None):
     _, _, attempt, rows = _scope(payment_id, attempt_id, actor, "view")
     return _balance(attempt, rows)
 
 
+# Eligible
 def _eligible(order, attempt, reason):
     if attempt.is_settlement:
         _require(reason in ("CANCELLATION", "RETURN", "ADJUSTMENT"), "invalid_reason")
@@ -97,6 +107,7 @@ def _eligible(order, attempt, reason):
                  or (order.payment_expires_at and order.payment_expires_at <= timezone.now())), "invalid_reason")
 
 
+# Validate Eligibility
 @_atomic
 def validate_eligibility(*, actor, payment_id, amount, currency, reason_code, attempt_id=None):
     """Advisory check for cancellation and return workflows. Only request_refund reserves."""
@@ -108,6 +119,7 @@ def validate_eligibility(*, actor, payment_id, amount, currency, reason_code, at
     return available
 
 
+# Request Refund
 @_atomic
 def request_refund(*, actor, payment_id, amount, currency, reason_code, source_reference,
                    idempotency_key, attempt_id=None):
@@ -136,6 +148,7 @@ def request_refund(*, actor, payment_id, amount, currency, reason_code, source_r
     return row
 
 
+# Locked
 def _locked(refund_id, actor, action):
     link = Refund.objects.values("payment_id", "attempt_id").get(pk=refund_id)
     order, payment, attempt, rows = _scope(**link, actor=actor, action=action)
@@ -145,6 +158,7 @@ def _locked(refund_id, actor, action):
     return order, payment, attempt, rows, row
 
 
+# Decide
 @_atomic
 def decide(*, actor, refund_id, action):
     _require(action in ("approve", "reject", "cancel"), "forbidden")
@@ -171,6 +185,7 @@ def _approved(row):
              and row.requested_by_id != row.approved_by_id, "independent_verifier_required")
 
 
+# Begin
 @_atomic
 def _begin(actor, refund_id, gateway):
     order, payment, attempt, rows, row = _locked(refund_id, actor, "execute")
@@ -189,6 +204,7 @@ def _begin(actor, refund_id, gateway):
                  sum(r.amount_minor for r in rows if r.status == R.PROCESSED))
 
 
+# Uncertain
 @_atomic
 def _uncertain(refund_id, actor, *, stale=False):
     # Closing a committed intent must still work if the executor lost permissions.
@@ -200,10 +216,13 @@ def _uncertain(refund_id, actor, *, stale=False):
     return row
 
 
+# Execute
 def execute(*, actor, refund_id):
     _outside_transaction()
     _staff(actor, "refund.execute")
     gateway, reader = get_refund_gateway(), get_verification_gateway()
+    # Commit the PROCESSING intent before calling the external gateway so network
+    # timeouts leave an auditable UNKNOWN state rather than risking duplicate refunds.
     row, intent = _begin(actor, refund_id, gateway)
     if intent is None:
         return row
@@ -226,6 +245,7 @@ def execute(*, actor, refund_id):
         raise GatewayError("refund_review_required") from None
 
 
+# Observe
 @_atomic
 def _observe(refund_id, result, gateway, *, actor=None, creation=False, event=None):
     _require(actor is not None or event is not None, "forbidden")
@@ -277,6 +297,7 @@ def _observe(refund_id, result, gateway, *, actor=None, creation=False, event=No
     return row
 
 
+# Reconcile
 def reconcile(*, actor, refund_id, gateway_refund_id=None):
     _outside_transaction()
     row = _review_target(actor, refund_id)
@@ -292,6 +313,7 @@ def reconcile(*, actor, refund_id, gateway_refund_id=None):
     return observed
 
 
+# Review Target
 @_atomic
 def _review_target(actor, refund_id):
     _, _, _, _, row = _locked(refund_id, actor, "reconcile")
@@ -300,6 +322,7 @@ def _review_target(actor, refund_id):
     return row
 
 
+# Observe Event
 def observe_event(event, gateway, result):
     """Worker calls this under its event lease after an authoritative GET."""
     _require(event.status == "PROCESSING" and event.signature_verified_at

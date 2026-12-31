@@ -7,12 +7,15 @@ from payments.services import PaymentError
 from payments.webhooks import process_next_event
 
 
+# Command
 class Command(BaseCommand):
     help = "Process a bounded batch of signed Test Mode events using read-only provider verification."
 
+    # CLI Arguments
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=settings.PAYMENTS_RECONCILIATION_BATCH_SIZE)
 
+    # Command Execution
     def handle(self, *args, **options):
         if not 1 <= options["limit"] <= 500:
             raise CommandError("Batch limit must be between 1 and 500.")

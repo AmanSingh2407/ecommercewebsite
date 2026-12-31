@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+# Order Intent
 @dataclass(frozen=True)
 class OrderIntent:
     amount_minor: int
@@ -10,6 +11,7 @@ class OrderIntent:
     receipt: str
 
 
+# Gateway Order
 @dataclass(frozen=True)
 class GatewayOrder:
     order_id: str
@@ -21,6 +23,7 @@ class GatewayOrder:
     amount_due: int | None = None
 
 
+# Gateway Payment
 @dataclass(frozen=True)
 class GatewayPayment:
     payment_id: str
@@ -32,6 +35,7 @@ class GatewayPayment:
     refunded_minor: int | None = None
 
 
+# Gateway Refund
 @dataclass(frozen=True)
 class GatewayRefund:
     refund_id: str
@@ -42,6 +46,7 @@ class GatewayRefund:
     status: str
 
 
+# Gateway
 class Gateway(Protocol):
     def create_refund(self, payment_id: str, amount_minor: int, currency: str, receipt: str) -> GatewayRefund: ...
     def fetch_refund(self, refund_id: str) -> GatewayRefund: ...
@@ -51,6 +56,7 @@ class Gateway(Protocol):
     currencies: frozenset[str]
 
     def public_key_id(self) -> str: ...
+    # Input Validation
     def validate(self, intent: OrderIntent) -> None: ...
     def valid_order_id(self, order_id: str) -> bool: ...
     def create_order(self, intent: OrderIntent) -> GatewayOrder: ...

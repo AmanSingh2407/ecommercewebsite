@@ -1,0 +1,882 @@
+{
+  "info": {
+    "name": "SPA-5 Seller & Marketplace Reviews",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "currency",
+      "value": "INR"
+    },
+    {
+      "key": "date_from",
+      "value": "2026-01-01"
+    },
+    {
+      "key": "date_to",
+      "value": "2026-12-31"
+    },
+    {
+      "key": "has_reply",
+      "value": ""
+    },
+    {
+      "key": "image_id",
+      "value": ""
+    },
+    {
+      "key": "offer_id",
+      "value": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "key": "order_item_id",
+      "value": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "key": "ordering",
+      "value": ""
+    },
+    {
+      "key": "product_id",
+      "value": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "key": "rating",
+      "value": ""
+    },
+    {
+      "key": "review_id",
+      "value": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "key": "search",
+      "value": ""
+    },
+    {
+      "key": "variant_id",
+      "value": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "key": "verified_purchase",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Seller - List published reviews",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/reviews/?ordering=-created_at&page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "reviews",
+            ""
+          ],
+          "query": [
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "has_reply",
+              "value": "{{has_reply}}",
+              "disabled": true
+            },
+            {
+              "key": "offer_id",
+              "value": "{{offer_id}}",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "-created_at"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "product_id",
+              "value": "{{product_id}}",
+              "disabled": true
+            },
+            {
+              "key": "rating",
+              "value": "{{rating}}",
+              "disabled": true
+            },
+            {
+              "key": "search",
+              "value": "{{search}}",
+              "disabled": true
+            },
+            {
+              "key": "variant_id",
+              "value": "{{variant_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_seller_list\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT, active vendor OWNER only. Published product reviews only. One plain-text reply per review.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Rating summary",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/reviews/summary/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "reviews",
+            "summary",
+            ""
+          ],
+          "query": [
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "offer_id",
+              "value": "{{offer_id}}",
+              "disabled": true
+            },
+            {
+              "key": "product_id",
+              "value": "{{product_id}}",
+              "disabled": true
+            },
+            {
+              "key": "variant_id",
+              "value": "{{variant_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_seller_summary\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT, active vendor OWNER only. Published product reviews only. One plain-text reply per review.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Review detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/reviews/{{review_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "reviews",
+            "{{review_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_seller_detail\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT, active vendor OWNER only. Published product reviews only. One plain-text reply per review.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Create reply",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/reviews/{{review_id}}/reply/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "reviews",
+            "{{review_id}}",
+            "reply",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_reply_create\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT, active vendor OWNER only. Published product reviews only. One plain-text reply per review.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reply\": \"Thank you for your feedback.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Seller - Edit reply",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/reviews/{{review_id}}/reply/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "reviews",
+            "{{review_id}}",
+            "reply",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_reply_edit\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT, active vendor OWNER only. Published product reviews only. One plain-text reply per review.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reply\": \"Thank you for shopping with us.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Customer - Reviewable items",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/marketplace/reviewable-items/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "marketplace",
+            "reviewable-items",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_eligible_items\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Active customer JWT. One pending review per eligible purchase line. Submission requires a configured window and verified carrier delivery. Editing and deletion are disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Customer - Submit review",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/reviews/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "reviews",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_submit\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Active customer JWT. One pending review per eligible purchase line. Submission requires a configured window and verified carrier delivery. Editing and deletion are disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_item_id\": \"{{order_item_id}}\",\n  \"rating\": 4,\n  \"title\": \"Good fit\",\n  \"content\": \"Matches description.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Customer - My reviews",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_mine\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Active customer JWT. One pending review per eligible purchase line. Submission requires a configured window and verified carrier delivery. Editing and deletion are disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Customer - My review detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/{{review_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            "{{review_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_mine_detail\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Active customer JWT. One pending review per eligible purchase line. Submission requires a configured window and verified carrier delivery. Editing and deletion are disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Public - Product reviews",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/products/{{product_id}}/reviews/?currency={{currency}}&page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "products",
+            "{{product_id}}",
+            "reviews",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}"
+            },
+            {
+              "key": "offer_id",
+              "value": "{{offer_id}}",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "{{ordering}}",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "rating",
+              "value": "{{rating}}",
+              "disabled": true
+            },
+            {
+              "key": "variant_id",
+              "value": "{{variant_id}}",
+              "disabled": true
+            },
+            {
+              "key": "verified_purchase",
+              "value": "{{verified_purchase}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_product_list\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Requires MARKETPLACE_PUBLIC_CATALOG_ENABLED. Only published reviews of currently eligible offers. Optional variant restriction. No seller reply publication.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Public - Product rating summary",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/products/{{product_id}}/rating-summary/?currency={{currency}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "products",
+            "{{product_id}}",
+            "rating-summary",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "{{currency}}"
+            },
+            {
+              "key": "offer_id",
+              "value": "{{offer_id}}",
+              "disabled": true
+            },
+            {
+              "key": "variant_id",
+              "value": "{{variant_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_product_summary\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Requires MARKETPLACE_PUBLIC_CATALOG_ENABLED. Only published reviews of currently eligible offers. Optional variant restriction. No seller reply publication.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Admin - Moderation queue",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/?page=1&page_size=20&status=PENDING",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "status",
+              "value": "PENDING"
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_admin_list\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Admin - Review detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_admin_detail\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Admin - Approve review",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/approve/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "approve",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_approve\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Manual content assessment.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Admin - Reject review",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/reject/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "reject",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_reject\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Policy violation.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Admin - Hide review",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/hide/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "hide",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_hide\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Temporarily hidden for review.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Admin - Restore review",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/restore/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "restore",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_restore\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Restored after review.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Customer - List my review images",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/{{review_id}}/images/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            "{{review_id}}",
+            "images",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_my_review_images_list\n\nRequires MARKETPLACE_REVIEWS_ENABLED. Active customer JWT. One pending review per eligible purchase line. Submission requires a configured window and verified carrier delivery. Editing and deletion are disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Customer - Upload my review image",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/{{review_id}}/images/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            "{{review_id}}",
+            "images",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_my_review_images_upload\nAttach a sanitized image to the author's own review\nCustomer author-only review image list & multipart upload (SPA-12G).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "disabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Customer - Detach my review image",
+      "request": {
+        "method": "DELETE",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/{{review_id}}/images/{{image_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            "{{review_id}}",
+            "images",
+            "{{image_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_my_review_image_delete\nDetach an image from the author's own review (retained for audit)\nCustomer author-only soft-detach of a review image (retained per M07).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Customer - Stream my review image",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/my-reviews/{{review_id}}/images/{{image_id}}/content/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "my-reviews",
+            "{{review_id}}",
+            "images",
+            "{{image_id}}",
+            "content",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_my_review_image_content\nStream author's own sanitized review image\nCustomer author-only streaming retrieval of a sanitized review image.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Public - Stream published review image",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/products/{{product_id}}/reviews/{{review_id}}/images/{{image_id}}/content/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "products",
+            "{{product_id}}",
+            "reviews",
+            "{{review_id}}",
+            "images",
+            "{{image_id}}",
+            "content",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_public_image_content\nStream sanitized image for a PUBLISHED product review\nPublic streaming retrieval strictly gated on review moderation status == PUBLISHED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  }
+}

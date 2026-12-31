@@ -12,6 +12,7 @@ from .views import (
 
 app_name = "authorization"
 
+# Authorization URL Routes
 urlpatterns = [
     # Self: Current User's Effective Roles & Permissions
     path("me/permissions/", MyPermissionsView.as_view(), name="my-permissions"),

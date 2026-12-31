@@ -3,6 +3,7 @@ import uuid
 from django.db import models
 
 
+# Tenant Administration Record
 class Tenant(models.Model):
 
     class Status(models.TextChoices):
@@ -33,6 +34,7 @@ class Tenant(models.Model):
         return self.name
 
 
+# Domain
 class Domain(models.Model):
 
     tenant = models.ForeignKey(
@@ -53,6 +55,7 @@ class Domain(models.Model):
         return self.domain
 
 
+# Store Settings
 class StoreSettings(models.Model):
 
     tenant = models.OneToOneField(

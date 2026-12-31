@@ -10,6 +10,8 @@ from .views import (
     TokenRefreshView,
     LogoutView,
     ProfileView,
+    AccountProfilePictureView,
+    AccountProfilePictureContentView,
     ChangePasswordView,
     ForgotPasswordView,
     ResetPasswordView,
@@ -25,6 +27,7 @@ from .views import (
 
 app_name = "accounts"
 
+# Authentication, OTP, Password & Profile Routes
 urlpatterns = [
     # Authentication & JWT Lifecycle
     path("register/", RegisterView.as_view(), name="register"),
@@ -49,8 +52,10 @@ urlpatterns = [
     path("otp/send/", SendPhoneOTPView.as_view(), name="otp-send"),
     path("otp/verify/", VerifyPhoneOTPView.as_view(), name="otp-verify"),
 
-    # Current User Profile
+    # Current User Profile & Personal Profile Picture (SPA-12F)
     path("profile/", ProfileView.as_view(), name="profile"),
+    path("profile-picture/", AccountProfilePictureView.as_view(), name="profile-picture"),
+    path("profile-picture/content/", AccountProfilePictureContentView.as_view(), name="profile-picture-content"),
 
     # Customer Address Book
     path("addresses/", AddressListCreateView.as_view(), name="address-list-create"),

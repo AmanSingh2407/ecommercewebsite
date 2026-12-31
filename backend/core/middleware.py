@@ -1,11 +1,10 @@
 
-from urllib.parse import urlsplit
-
 from django.http import JsonResponse
 
 from tenants.models import Tenant, Domain
 
 
+# Tenant Middleware
 class TenantMiddleware:
 
     def __init__(self, get_response):

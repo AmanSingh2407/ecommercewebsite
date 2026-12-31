@@ -12,18 +12,22 @@ from django.utils.timezone import now as current_time
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 
+# Signing Unavailable
 class SigningUnavailable(Exception):
     pass
 
 
+# Invalid Quotation
 class InvalidQuotation(Exception):
     pass
 
 
+# Reconfirmation Required
 class ReconfirmationRequired(Exception):
     pass
 
 
+# Config
 def _config():
     key = settings.CHECKOUT_QUOTE_SIGNING_KEY
     try:
@@ -36,6 +40,7 @@ def _config():
     return signing.Signer(key=key, fallback_keys=[], salt="checkout.quotation.v1", algorithm="sha256"), ttl
 
 
+# Canonical
 def _canonical(value):
     if isinstance(value, Decimal):
         whole, _, fraction = format(value, "f").partition(".")
@@ -58,6 +63,7 @@ def _address(row):
                              row.landmark, row.city, row.state, row.postal_code, row.country])]
 
 
+# Fingerprint
 def fingerprint(customer, shipping, billing, payment_method, summary, quote, amounts):
     # Pricing includes effective price and tax IDs, unit amounts and tax policy.
     items = [
@@ -75,6 +81,7 @@ def _owner(customer, issued, signer):
                        algorithm="sha256").hexdigest()
 
 
+# Issue
 def issue(customer, digest):
     signer, ttl = _config()
     issued = int(current_time().timestamp())
@@ -83,6 +90,7 @@ def issue(customer, digest):
     return signer.sign(payload), datetime.fromtimestamp(expires, tz=timezone.utc)
 
 
+# Verify
 def verify(customer, token, *, replay=False):
     """An existing order needs authentic ownership, but never a fresh quote."""
     signer, ttl = _config()
@@ -102,6 +110,7 @@ def verify(customer, token, *, replay=False):
     return digest
 
 
+# Reconfirm
 def reconfirm(customer, token, current):
     if not constant_time_compare(verify(customer, token), current):
         raise ReconfirmationRequired

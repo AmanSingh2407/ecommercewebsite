@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 # Views for Content & CMS
 
 
+# Content Index Endpoint
 @extend_schema(exclude=True)
 class ContentIndexView(APIView):
     """
@@ -13,6 +14,7 @@ class ContentIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "content",

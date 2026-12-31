@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+# Main
 def main():
     os.chdir(Path(__file__).resolve().parent)
     labels = sys.argv[1:]

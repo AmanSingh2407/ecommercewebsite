@@ -36,6 +36,7 @@ OTP_COOLDOWN_SECONDS = 60  # 60 seconds
 MAX_OTP_ATTEMPTS = 3
 
 
+# Record Login Failure
 def record_login_failure(user):
     now = timezone.now()
     # Count parallel failures in the database. Start a fresh window after lockout.
@@ -54,12 +55,50 @@ def record_login_failure(user):
     )
 
 
+# Require Dev SMS
 def require_dev_sms():
     # A configuration flag alone is not a delivery adapter.
     if not (settings.DEBUG and settings.DEV_AUTH_ENABLED) or settings.SMS_GATEWAY_CONFIGURED:
         raise ValidationError("SMS service is unavailable.")
 
 
+# Phone Challenge Channel
+def _phone_challenge_channel(user):
+    channel = getattr(settings, "COM_PHONE_OTP_CHANNEL", None)
+    if channel and getattr(settings, "COM_NOTIFICATION_DELIVERY_ENABLED", False):
+        if channel == "SMS":
+            return channel
+        if channel == "WHATSAPP" and user.pk in settings.COM_NOTIFICATION_PROVIDERS.get("whatsapp_consent_user_ids", ()):
+            return channel
+        raise ValidationError("Phone verification delivery is unavailable.")
+    require_dev_sms()
+    return None
+
+
+# Require Phone Challenge Channel
+def _require_phone_challenge_channel(data):
+    if not data.get("provider_channel"):
+        require_dev_sms()
+    elif not getattr(settings, "COM_NOTIFICATION_DELIVERY_ENABLED", False):
+        raise ValidationError("Phone verification delivery is unavailable.")
+
+
+# Phone Delivery
+def _phone_delivery(*, channel, phone, code, cache_key):
+    if channel is None:
+        return {"delivered": False, "message": "Development code only. No SMS sent.", "dev_otp": code}
+    from notifications.delivery import send_phone_otp
+    from notifications.providers import DeliveryUnavailable
+
+    try:
+        send_phone_otp(channel=channel, recipient=phone, code=code)
+    except DeliveryUnavailable:
+        cache.delete(cache_key)
+        raise ValidationError("Phone verification delivery is unavailable.") from None
+    return {"delivered": False, "message": "Verification code submitted."}
+
+
+# Remaining Lifetime
 def remaining_lifetime(data, lifetime):
     age = (timezone.now() - datetime.fromisoformat(data["created_at"])).total_seconds()
     if age < 0 or age >= lifetime:
@@ -67,6 +106,7 @@ def remaining_lifetime(data, lifetime):
     return lifetime - age
 
 
+# Claim Code
 def claim_code(key, data, digest, limit, lifetime):
     # Atomic add reserves one attempt without refreshing the original cache TTL.
     remaining_lifetime(data, lifetime)
@@ -84,6 +124,7 @@ def claim_code(key, data, digest, limit, lifetime):
     consume_version(key, data, lifetime)
 
 
+# Consume Version
 def consume_version(key, data, lifetime):
     # A resend and successful verification cannot both consume the same code.
     marker = f"{key}:{data['created_at']}:{data['otp_hash']}:used"
@@ -92,6 +133,7 @@ def consume_version(key, data, lifetime):
     cache.delete(key)
 
 
+# Activate Verified Email
 def activate_verified_email(user):
     pending_customer = (user.status == User.AccountStatus.INACTIVE and not user.is_active
                         and not user.is_staff and not user.is_superuser)
@@ -107,11 +149,27 @@ def activate_verified_email(user):
     return user
 
 
+# Email Verification Service
 class EmailVerificationService:
     """
     Handles secure email verification via 6-digit numeric OTP codes sent to Gmail
     or cryptographic tamper-proof tokens.
     """
+
+    @staticmethod
+    def mark_registration(user):
+        # Resends may replace the code, but cannot start or extend auto-login.
+        cache.set(f"accounts:registration:{user.pk}", user.updated_at, EMAIL_TOKEN_MAX_AGE_SECONDS)
+
+    @staticmethod
+    def is_pending_registration(user):
+        return (
+            not user.email_verified and not user.is_active
+            and user.status == User.AccountStatus.INACTIVE
+            and not user.is_staff and not user.is_superuser
+            and not user.last_login and user.has_usable_password()
+            and cache.get(f"accounts:registration:{user.pk}") == user.updated_at
+        )
 
     @classmethod
     def _otp_key(cls, user_id: int) -> str:
@@ -176,6 +234,10 @@ class EmailVerificationService:
             ):
                 raise ValidationError("Email delivery unavailable.")
         except Exception as exc:
+            # Never log SMTP replies, recipients, credentials or verification codes.
+            code = getattr(exc, "smtp_code", None)
+            logger.warning("Registration OTP delivery failed (%s, SMTP %s)",
+                           type(exc).__name__, code if isinstance(code, int) else "unknown")
             cache.delete(cls._otp_key(user.id))
             raise ValidationError("Email delivery unavailable.") from exc
 
@@ -186,6 +248,7 @@ class EmailVerificationService:
         }
         return result
 
+    # OTP Verification & Attempt Limits
     @classmethod
     def verify_otp(cls, email: str, otp_code: str) -> User:
         """
@@ -274,6 +337,7 @@ class EmailVerificationService:
         return True
 
 
+# Phone OTP Service
 class PhoneOTPService:
     """
     Handles generation, caching, hashing, cooldown, and verification of Phone OTPs.
@@ -298,7 +362,7 @@ class PhoneOTPService:
         if not target_phone:
             raise ValidationError("No phone number associated with this account.")
 
-        require_dev_sms()
+        channel = _phone_challenge_channel(user)
         cooldown_key = cls._get_cooldown_cache_key(user.id)
         if not cache.add(cooldown_key, True, timeout=OTP_COOLDOWN_SECONDS):
             raise ValidationError(
@@ -314,15 +378,14 @@ class PhoneOTPService:
         otp_data = {
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "phone": target_phone,
+            "provider_channel": channel,
             "created_at": timezone.now().isoformat(),
         }
         cache.set(otp_key, otp_data, timeout=OTP_EXPIRY_SECONDS)
 
         return {
-            "delivered": False,
-            "message": "Development code only. No SMS sent.",
             "cooldown_seconds": OTP_COOLDOWN_SECONDS,
-            "dev_otp": otp_code,
+            **_phone_delivery(channel=channel, phone=target_phone, code=otp_code, cache_key=otp_key),
         }
 
     @classmethod
@@ -336,7 +399,7 @@ class PhoneOTPService:
         if not otp_data:
             raise ValidationError("OTP has expired or was not requested. Please request a new OTP.")
 
-        require_dev_sms()
+        _require_phone_challenge_channel(otp_data)
         claim_code(otp_key, otp_data, cls._hash_otp(otp_code.strip(), user.id),
                    MAX_OTP_ATTEMPTS, OTP_EXPIRY_SECONDS)
         user.phone_verified = True
@@ -350,12 +413,12 @@ class PhoneOTPService:
         return True
 
 
-
 # GOOGLE OAUTH 2.0 SERVICE
 GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo?id_token="
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
 
+# Google Auth Service
 class GoogleAuthService:
     """
     Handles secure Google OAuth 2.0 ID Token verification and account linking.
@@ -474,7 +537,6 @@ class GoogleAuthService:
             return user
 
 
-
 # TWO-STEP (2FA) OTP LOGIN SERVICE
 TWO_STEP_CACHE_PREFIX = "accounts:2fa_challenge"
 TWO_STEP_COOLDOWN_PREFIX = "accounts:2fa_cooldown"
@@ -483,6 +545,7 @@ TWO_STEP_COOLDOWN_SECONDS = 60  # 60 seconds
 MAX_TWO_STEP_ATTEMPTS = 5
 
 
+# Mask Phone Number
 def mask_phone_number(phone: str) -> str:
     """Masks all but the last 3 or 4 digits of a phone number."""
     if not phone or len(phone) < 4:
@@ -490,6 +553,7 @@ def mask_phone_number(phone: str) -> str:
     return f"{phone[:3]}******{phone[-3:]}"
 
 
+# Mask Email
 def mask_email(email: str) -> str:
     """Masks an email address for privacy display (e.g., pr***38@gmail.com)."""
     if not email or "@" not in email:
@@ -504,6 +568,7 @@ def mask_email(email: str) -> str:
     return f"{masked_local}@{domain}"
 
 
+# Two Step Login Service
 class TwoStepLoginService:
     """
     Handles Two-Step Login (Email + Password + Phone OTP Challenge).
@@ -531,7 +596,7 @@ class TwoStepLoginService:
                 "Please verify your phone number in account settings."
             )
 
-        require_dev_sms()
+        channel = _phone_challenge_channel(user)
         # Enforce 60-second resend cooldown per user
         cooldown_key = cls._cooldown_key(user.id)
         if not cache.add(cooldown_key, True, timeout=TWO_STEP_COOLDOWN_SECONDS):
@@ -547,6 +612,7 @@ class TwoStepLoginService:
             "user_id": user.id,
             "otp_hash": cls._hash_otp(otp_code, user.id),
             "phone": user.phone,
+            "provider_channel": channel,
             "created_at": timezone.now().isoformat(),
             "client_ip": client_ip,
             "session": user.get_session_auth_hash(),
@@ -556,12 +622,11 @@ class TwoStepLoginService:
 
         return {
             "challenge_id": challenge_id,
-            "delivered": False,
-            "message": "Development code only. No SMS sent.",
             "expires_in": TWO_STEP_EXPIRY_SECONDS,
             "resend_cooldown": TWO_STEP_COOLDOWN_SECONDS,
             "masked_phone": mask_phone_number(user.phone),
-            "dev_otp": otp_code,
+            **_phone_delivery(channel=channel, phone=user.phone, code=otp_code,
+                              cache_key=cls._challenge_key(challenge_id)),
         }
 
     @classmethod
@@ -638,7 +703,7 @@ class TwoStepLoginService:
 
         user_id = challenge_data["user_id"]
         if "phone" in challenge_data:
-            require_dev_sms()
+            _require_phone_challenge_channel(challenge_data)
         claim_code(key, challenge_data, cls._hash_otp(otp_code.strip(), user_id),
                    MAX_TWO_STEP_ATTEMPTS, TWO_STEP_EXPIRY_SECONDS)
 
@@ -678,7 +743,7 @@ class TwoStepLoginService:
 
         user_id = challenge_data["user_id"]
         if "phone" in challenge_data:
-            require_dev_sms()
+            _require_phone_challenge_channel(challenge_data)
         user = User.objects.filter(pk=user_id, is_active=True, status=User.AccountStatus.ACTIVE).first()
         if (not user or user.is_account_locked or challenge_data.get("session") != user.get_session_auth_hash()
                 or ("phone" in challenge_data and (not user.phone_verified or user.phone != challenge_data["phone"]))
@@ -709,6 +774,7 @@ class TwoStepLoginService:
                 raise ValidationError("Email delivery unavailable.") from exc
             result.update(masked_email=mask_email(user.email), message="New verification code sent.")
         else:
-            result.update(masked_phone=mask_phone_number(user.phone), delivered=False,
-                          message="Development code only. No SMS sent.", dev_otp=otp_code)
+            result.update(masked_phone=mask_phone_number(user.phone), **_phone_delivery(
+                channel=challenge_data.get("provider_channel"), phone=user.phone, code=otp_code, cache_key=key,
+            ))
         return result

@@ -26,6 +26,9 @@ from .serializers import (
     RegisterSerializer,
     CustomTokenObtainPairSerializer,
     UserProfileSerializer,
+    ProfilePictureStatusSerializer,
+    ProfilePictureUploadSerializer,
+    ProfilePictureErrorSerializer,
     ChangePasswordSerializer,
     ForgotPasswordSerializer,
     ResetPasswordSerializer,
@@ -59,7 +62,7 @@ from .throttles import (
     LoginOTPChallengeRateThrottle,
     LoginOTPVerifyRateThrottle,
 )
-from authorization.models import Role, UserRoleAssignment
+from authorization.models import UserRoleAssignment
 from authorization.services import (
     get_user_roles,
     assign_role_to_user,
@@ -72,6 +75,7 @@ from authorization.services import (
 User = get_user_model()
 
 
+# Blacklist User Tokens
 def blacklist_user_tokens(user):
     """Safely blacklists all outstanding JWT tokens for a user."""
     outstanding_tokens = OutstandingToken.objects.filter(user=user)
@@ -79,6 +83,7 @@ def blacklist_user_tokens(user):
         BlacklistedToken.objects.get_or_create(token=token)
 
 
+# Build JWT Response For User
 def build_jwt_response_for_user(user):
     """
     Generates standard SimpleJWT tokens and user profile payload with dynamic roles.
@@ -108,10 +113,12 @@ def build_jwt_response_for_user(user):
     }
 
 
+# Is Store Admin
 class IsStoreAdmin(permissions.BasePermission):
     """Allows access only to authenticated store administrators or staff."""
     message = "Only store administrators and staff can perform this action."
 
+    # Permission Check
     def has_permission(self, request, view):
         return bool(
             request.user
@@ -121,7 +128,6 @@ class IsStoreAdmin(permissions.BasePermission):
         )
 
 
-
 # 1. Customer Registration
 @extend_schema(tags=["Accounts - Authentication"], responses={
     201: inline_serializer("RegistrationResult", fields={
@@ -129,6 +135,7 @@ class IsStoreAdmin(permissions.BasePermission):
         "email_verified": serializers.BooleanField(),
     })
 })
+# Customer Registration
 class RegisterView(generics.CreateAPIView):
     """
     Public customer registration endpoint.
@@ -139,10 +146,12 @@ class RegisterView(generics.CreateAPIView):
     permission_classes = [AllowAny]
     throttle_classes = [RegisterRateThrottle]
 
+    # Create Operation
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        EmailVerificationService.mark_registration(user)
         sent = EmailVerificationService.send_verification_email(user, request=request)
         response_data = {
             "message": "Registration successful. A 6-digit verification code has been sent to your Gmail inbox." if sent else "Registered. Request a new verification code.",
@@ -150,7 +159,6 @@ class RegisterView(generics.CreateAPIView):
             "email_verified": False,
         }
         return Response(response_data, status=status.HTTP_201_CREATED)
-
 
 
 # JWT Login View
@@ -164,6 +172,7 @@ class RegisterView(generics.CreateAPIView):
         }),
     })
 })
+# JWT Authentication
 class LoginView(TokenObtainPairView):
     """
     Authenticates user with email and password.
@@ -184,6 +193,7 @@ class LoginView(TokenObtainPairView):
         400: OpenApiResponse(description="Invalid or expired Google ID token."),
     }
 )
+# Google OAuth Sign-In
 class GoogleLoginView(APIView):
     """
     Authenticates or registers a customer using Google OAuth 2.0 ID Token.
@@ -193,6 +203,7 @@ class GoogleLoginView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [GoogleRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = GoogleAuthSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -213,7 +224,6 @@ class GoogleLoginView(APIView):
         return Response(response_data, status=status.HTTP_200_OK)
 
 
-
 # Two-Step (2FA) Password + OTP Login Views
 @extend_schema(
     tags=["Accounts - Two-Step Login"],
@@ -223,6 +233,7 @@ class GoogleLoginView(APIView):
         400: OpenApiResponse(description="Invalid credentials or phone not verified."),
     }
 )
+# Login OTP Challenge Endpoint
 class LoginOTPChallengeView(APIView):
     """
     Step 1 of Two-Step Login: Verifies email & password credentials,
@@ -232,6 +243,7 @@ class LoginOTPChallengeView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [LoginOTPChallengeRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = LoginOTPChallengeInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -274,6 +286,7 @@ class LoginOTPChallengeView(APIView):
         400: OpenApiResponse(description="Invalid OTP code or expired challenge."),
     }
 )
+# Two-Step OTP Login Verification
 class LoginOTPVerifyView(APIView):
     """
     Step 2 of Two-Step Login: Validates the 6-digit OTP code against the active challenge.
@@ -282,6 +295,7 @@ class LoginOTPVerifyView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [LoginOTPVerifyRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = LoginOTPVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -304,6 +318,7 @@ class LoginOTPVerifyView(APIView):
         400: OpenApiResponse(description="Cooldown active or challenge expired."),
     }
 )
+# Login OTP Resend Endpoint
 class LoginOTPResendView(APIView):
     """
     Resends a new 6-digit OTP code for an active login challenge.
@@ -312,6 +327,7 @@ class LoginOTPResendView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [LoginOTPChallengeRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = LoginOTPResendSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -319,7 +335,6 @@ class LoginOTPResendView(APIView):
         challenge_id = serializer.validated_data["challenge_id"]
         result = TwoStepLoginService.resend_challenge_otp(challenge_id)
         return Response(result, status=status.HTTP_200_OK)
-
 
 
 # JWT Refresh View
@@ -338,12 +353,14 @@ class TokenRefreshView(TokenRefreshView):
     request={"application/json": {"type": "object", "properties": {"refresh": {"type": "string"}}, "required": ["refresh"]}},
     responses={200: OpenApiResponse(description="Logout successful.")}
 )
+# JWT Logout & Token Blacklist
 class LogoutView(APIView):
     """
     Logs out the user by blacklisting their provided refresh token.
     """
     permission_classes = [IsAuthenticated]
 
+    # POST Handler
     def post(self, request):
         refresh_token = request.data.get("refresh")
         if not refresh_token:
@@ -371,8 +388,8 @@ class LogoutView(APIView):
             )
 
 
-
 # User Profile View
+# Account Profile Management
 @extend_schema(tags=["Accounts - Profile"])
 class ProfileView(generics.RetrieveUpdateAPIView):
     """
@@ -382,9 +399,158 @@ class ProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = UserProfileSerializer
     permission_classes = [IsAuthenticated]
 
+    # Fetch Target Record
     def get_object(self):
         return self.request.user
 
+
+from media_assets.http import (
+    media_error_response as _media_error_response,
+    streaming_image_response as _streaming_image_response,
+)
+
+
+# Account Profile Picture Endpoint
+class AccountProfilePictureView(APIView):
+    """Account-scoped profile picture metadata, upload/replace, and removal (SPA-12F)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_parsers(self):
+        from rest_framework.parsers import MultiPartParser
+
+        return [MultiPartParser()]
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+
+        self.throttle_scope = "profile_media_read" if self.request.method == "GET" else "profile_media_write"
+        return [ScopedRateThrottle()]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        resp = super().finalize_response(request, response, *args, **kwargs)
+        resp["Cache-Control"] = "private, no-store"
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    @extend_schema(
+        operation_id="accounts_profile_picture_retrieve",
+        tags=["Accounts - Profile"],
+        summary="Get account profile picture metadata and capabilities",
+        responses={
+            200: ProfilePictureStatusSerializer,
+            400: OpenApiResponse(ProfilePictureErrorSerializer, description="Unsupported query parameter"),
+            401: OpenApiResponse(ProfilePictureErrorSerializer, description="Authentication required"),
+        },
+    )
+    # GET Handler
+    def get(self, request):
+        from .profile_picture_services import get_profile_picture_status
+
+        if request.query_params:
+            return Response(
+                {"code": "INVALID_QUERY", "detail": "Query parameters are not supported."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = User.objects.select_related("profile_picture_asset").get(pk=request.user.pk)
+        return Response(ProfilePictureStatusSerializer(get_profile_picture_status(user=user)).data)
+
+    @extend_schema(
+        operation_id="accounts_profile_picture_upload",
+        tags=["Accounts - Profile"],
+        summary="Upload or replace account profile picture",
+        description=(
+            "Accepts multipart/form-data with a single 'file' field. Executes quarantine-first "
+            "validation, malware scanning, metadata-stripping image re-encoding, and rescanning. "
+            "Fails closed with 503 when storage, malware scanner, or media policy limits are unconfigured."
+        ),
+        request={"multipart/form-data": ProfilePictureUploadSerializer},
+        responses={
+            200: ProfilePictureStatusSerializer,
+            400: OpenApiResponse(ProfilePictureErrorSerializer, description="Invalid image or unexpected fields"),
+            401: OpenApiResponse(ProfilePictureErrorSerializer, description="Authentication required"),
+            413: OpenApiResponse(ProfilePictureErrorSerializer, description="Uploaded file exceeds configured size limit"),
+            415: OpenApiResponse(ProfilePictureErrorSerializer, description="Unsupported media type"),
+            422: OpenApiResponse(ProfilePictureErrorSerializer, description="Rejected by malware scanner"),
+            503: OpenApiResponse(ProfilePictureErrorSerializer, description="Media storage, scanner, or policy unavailable"),
+        },
+    )
+    # POST Handler
+    def post(self, request):
+        from media_assets.profile_store_media import MediaPipelineError
+        from .profile_picture_services import upload_profile_picture
+
+        serializer = ProfilePictureUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        uploaded = serializer.validated_data["file"]
+        try:
+            payload = upload_profile_picture(
+                user=request.user,
+                stream=uploaded.file if hasattr(uploaded, "file") else uploaded,
+                declared_content_type=getattr(uploaded, "content_type", None),
+            )
+        except MediaPipelineError as exc:
+            return _media_error_response(exc)
+        return Response(ProfilePictureStatusSerializer(payload).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        operation_id="accounts_profile_picture_delete",
+        tags=["Accounts - Profile"],
+        summary="Remove active account profile picture association",
+        description=(
+            "Detaches the user's current profile picture and transitions the previous asset to "
+            "DISPOSAL_PENDING without permanently deleting stored bytes (M07 unresolved)."
+        ),
+        responses={
+            200: ProfilePictureStatusSerializer,
+            401: OpenApiResponse(ProfilePictureErrorSerializer, description="Authentication required"),
+        },
+    )
+    # Delete Enforcement
+    def delete(self, request):
+        from media_assets.profile_store_media import MediaPipelineError
+        from .profile_picture_services import remove_profile_picture
+
+        try:
+            payload = remove_profile_picture(user=request.user)
+        except MediaPipelineError as exc:
+            return _media_error_response(exc)
+        return Response(ProfilePictureStatusSerializer(payload).data, status=status.HTTP_200_OK)
+
+
+# Account Profile Picture Content Endpoint
+class AccountProfilePictureContentView(APIView):
+    """Authorized streaming download for the authenticated user's own profile picture."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+
+        self.throttle_scope = "profile_media_read"
+        return [ScopedRateThrottle()]
+
+    @extend_schema(
+        operation_id="accounts_profile_picture_content",
+        tags=["Accounts - Profile"],
+        summary="Stream authenticated user's own profile picture",
+        responses={
+            200: OpenApiResponse(description="Sanitized image bytes (inline, private, no-store, nosniff)"),
+            401: OpenApiResponse(description="Authentication required"),
+            404: OpenApiResponse(description="No eligible profile picture set"),
+            503: OpenApiResponse(description="Media storage unavailable"),
+        },
+    )
+    # GET Handler
+    def get(self, request):
+        from media_assets.profile_store_media import MediaPipelineError
+        from .profile_picture_services import stream_profile_picture
+
+        try:
+            stream_res = stream_profile_picture(user=request.user)
+        except MediaPipelineError as exc:
+            return _media_error_response(exc)
+        return _streaming_image_response(stream_res)
 
 
 # Change Password View
@@ -393,6 +559,7 @@ class ProfileView(generics.RetrieveUpdateAPIView):
     request=ChangePasswordSerializer,
     responses={200: OpenApiResponse(description="Password changed successfully.")}
 )
+# Authenticated Password Change
 class ChangePasswordView(APIView):
     """
     Allows an authenticated user to change their password.
@@ -400,6 +567,7 @@ class ChangePasswordView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
+    # POST Handler
     def post(self, request):
         serializer = ChangePasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -433,6 +601,7 @@ class ChangePasswordView(APIView):
     request=ForgotPasswordSerializer,
     responses={200: OpenApiResponse(description="If an active account exists with that email, a password reset link has been sent.")}
 )
+# Password Reset Request
 class ForgotPasswordView(APIView):
     """
     Generates a secure password reset token and dispatches reset instructions.
@@ -441,6 +610,7 @@ class ForgotPasswordView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PasswordResetRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -469,13 +639,13 @@ class ForgotPasswordView(APIView):
         )
 
 
-
 # Reset Password View
 @extend_schema(
     tags=["Accounts - Password Management"],
     request=ResetPasswordSerializer,
     responses={200: OpenApiResponse(description="Password reset successful.")}
 )
+# Password Reset Confirmation
 class ResetPasswordView(APIView):
     """
     Validates a cryptographic reset token and sets a new password.
@@ -483,6 +653,7 @@ class ResetPasswordView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PasswordResetRateThrottle]
 
+    # POST Handler
     def post(self, request):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -521,18 +692,16 @@ class ResetPasswordView(APIView):
         )
 
 
-
 #  Email Verification Views
+# Email Verification
 @extend_schema(tags=["Accounts - Email Verification"])
 class VerifyEmailView(APIView):
-    """
-    Validates a cryptographic email verification token and marks user's email as verified.
-    Supports GET query parameters (?token=...) or POST body ({"token": ...}).
-    """
+    """POST a registration OTP for verification and login. Signed links only verify."""
     permission_classes = [AllowAny]
     throttle_classes = [EmailVerifyRateThrottle]
     serializer_class = VerifyEmailSerializer
 
+    # POST Handler
     def post(self, request):
         serializer = VerifyEmailSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -540,17 +709,26 @@ class VerifyEmailView(APIView):
         token = serializer.validated_data.get("token")
         email = serializer.validated_data.get("email")
 
+        session = {}
         if otp:
             target_email = email or (request.user.email if request.user and request.user.is_authenticated else None)
-            user = EmailVerificationService.verify_otp(email=target_email, otp_code=otp)
+            with transaction.atomic():
+                account = User.objects.select_for_update().filter(email__iexact=target_email.strip()).first()
+                if not account or account.is_account_locked:
+                    raise ValidationError("Account unavailable.")
+                registration = EmailVerificationService.is_pending_registration(account)
+                user = EmailVerificationService.verify_otp(email=target_email, otp_code=otp)
+                if registration and user.pk == account.pk and not get_user_roles(user).exists():
+                    session = build_jwt_response_for_user(user)
         else:
             user = EmailVerificationService.verify_token(token)
 
         return Response(
-            {"message": f"Email '{user.email}' verified successfully.", "email_verified": True},
+            {"message": f"Email '{user.email}' verified successfully.", "email_verified": True, **session},
             status=status.HTTP_200_OK
         )
 
+    # GET Handler
     def get(self, request):
         token = request.query_params.get("token")
         if not token:
@@ -562,6 +740,7 @@ class VerifyEmailView(APIView):
         )
 
 
+# Resend Email Verification Endpoint
 @extend_schema(tags=["Accounts - Email Verification"])
 class ResendEmailVerificationView(APIView):
     """
@@ -572,6 +751,7 @@ class ResendEmailVerificationView(APIView):
     throttle_classes = [EmailVerifyRateThrottle]
     serializer_class = ResendEmailVerificationSerializer
 
+    # POST Handler
     def post(self, request):
         serializer = ResendEmailVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -587,7 +767,6 @@ class ResendEmailVerificationView(APIView):
         )
 
 
-
 # Phone OTP Verification Views
 @extend_schema(tags=["Accounts - Phone OTP Verification"])
 class SendPhoneOTPView(APIView):
@@ -599,6 +778,7 @@ class SendPhoneOTPView(APIView):
     throttle_classes = [OTPSendRateThrottle]
     serializer_class = SendPhoneOTPSerializer
 
+    # POST Handler
     def post(self, request):
         serializer = SendPhoneOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -608,6 +788,7 @@ class SendPhoneOTPView(APIView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+# Verify Phone OTP Endpoint
 @extend_schema(tags=["Accounts - Phone OTP Verification"])
 class VerifyPhoneOTPView(APIView):
     """
@@ -618,6 +799,7 @@ class VerifyPhoneOTPView(APIView):
     throttle_classes = [OTPVerifyRateThrottle]
     serializer_class = VerifyPhoneOTPSerializer
 
+    # POST Handler
     def post(self, request):
         serializer = VerifyPhoneOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -630,8 +812,8 @@ class VerifyPhoneOTPView(APIView):
         )
 
 
-
 # Address List & Create View
+# Customer Address Book
 @extend_schema(tags=["Accounts - Addresses"])
 class AddressListCreateView(generics.ListCreateAPIView):
     """
@@ -641,12 +823,13 @@ class AddressListCreateView(generics.ListCreateAPIView):
     serializer_class = AddressSerializer
     permission_classes = [IsAuthenticated]
 
+    # Filter Queryset
     def get_queryset(self):
         return Address.objects.filter(user=self.request.user)
 
+    # Create Record
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
-
 
 
 # Address Retrieve, Update & Delete View
@@ -658,20 +841,24 @@ class AddressDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = AddressSerializer
     permission_classes = [IsAuthenticated]
 
+    # Filter Queryset
     def get_queryset(self):
         return Address.objects.filter(user=self.request.user)
 
 
+# Staff Access
 class StaffAccess(IsStoreAdmin):
     actions = {"GET": "view", "HEAD": "view", "OPTIONS": "view", "POST": "create",
                "PATCH": "update", "DELETE": "deactivate"}
 
+    # Permission Check
     def has_permission(self, request, view):
         action = self.actions.get(request.method)
         return bool(action and super().has_permission(request, view)
                     and has_permission(request.user, f"accounts.staff.{action}", request=request))
 
 
+# Staff Write
 @contextmanager
 def staff_write(request, action, target=None):
     try:
@@ -684,6 +871,7 @@ def staff_write(request, action, target=None):
         raise ValidationError(exc.messages) from exc
 
 
+# Sync Staff Roles
 def sync_staff_roles(actor, user, roles, codes):
     desired = {code.strip().lower() for code in codes}
     if len(desired) != len(codes) or any(code not in roles or not roles[code].is_active for code in desired):
@@ -708,6 +896,7 @@ class StaffListCreateView(APIView):
         responses={200: StaffUserSerializer(many=True)},
         operation_id="v1_accounts_staff_list"
     )
+    # GET Handler
     def get(self, request):
         staff_users = User.objects.filter(is_staff=True).order_by("-created_at")
         serializer = StaffUserSerializer(staff_users, many=True)
@@ -719,6 +908,7 @@ class StaffListCreateView(APIView):
         responses={201: StaffUserSerializer},
         operation_id="v1_accounts_staff_create"
     )
+    # POST Handler
     def post(self, request):
         serializer = StaffCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -745,6 +935,7 @@ class StaffListCreateView(APIView):
         )
 
 
+# Staff Detail Endpoint
 class StaffDetailView(APIView):
     """
     Retrieve, update, or soft-deactivate a staff member.
@@ -752,6 +943,7 @@ class StaffDetailView(APIView):
     """
     permission_classes = [IsAuthenticated, StaffAccess]
 
+    # Fetch Target Record
     def get_object(self, pk):
         try:
             return User.objects.get(pk=pk, is_staff=True)
@@ -763,6 +955,7 @@ class StaffDetailView(APIView):
         responses={200: StaffUserSerializer},
         operation_id="v1_accounts_staff_member_retrieve"
     )
+    # GET Handler
     def get(self, request, pk):
         staff_user = self.get_object(pk)
         return Response(StaffUserSerializer(staff_user).data, status=status.HTTP_200_OK)
@@ -773,6 +966,7 @@ class StaffDetailView(APIView):
         responses={200: StaffUserSerializer},
         operation_id="v1_accounts_staff_member_update"
     )
+    # PATCH Handler
     def patch(self, request, pk):
         staff_user = self.get_object(pk)
 
@@ -796,6 +990,7 @@ class StaffDetailView(APIView):
         responses={200: OpenApiResponse(description="Staff user deactivated.")},
         operation_id="v1_accounts_staff_member_delete"
     )
+    # Delete Enforcement
     def delete(self, request, pk):
         staff_user = self.get_object(pk)
 

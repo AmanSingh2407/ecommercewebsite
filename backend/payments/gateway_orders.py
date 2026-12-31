@@ -16,6 +16,7 @@ from .services import PaymentError, _actor, _atomic, _reference, _require, _vali
 MAX_RETRY_ATTEMPTS = 10
 
 
+# Creation
 @dataclass(frozen=True)
 class _Creation:
     order_id: object
@@ -27,9 +28,12 @@ def _outside_transaction():
     _require(not connection.in_atomic_block and connection.get_autocommit(), "transaction_active")
 
 
+# Eligible
 def _eligible(order, actor, gateway, *, retry=False):
     user = _actor(actor, lock=True)
-    current = Order.objects.select_for_update().filter(pk=getattr(order, "pk", order), customer=user).first()
+    current = Order.objects.select_for_update().filter(
+        pk=getattr(order, "pk", order), customer=user, order_scope=Order.Scope.LEGACY,
+    ).first()
     _require(current is not None, "payment_unavailable")
     payment = Payment.objects.select_for_update().filter(order=current).first()
     _require(payment is not None, "payment_unavailable")
@@ -58,6 +62,7 @@ def _eligible(order, actor, gateway, *, retry=False):
     return payment, _Creation(current.pk, payment.pk, intent)
 
 
+# Begin
 @_atomic
 def _begin(order, actor, gateway):
     payment, creation = _eligible(order, actor, gateway)
@@ -79,6 +84,7 @@ def _begin(order, actor, gateway):
     return creation
 
 
+# Finish
 @_atomic
 def _finish(creation, actor, gateway, result):
     payment, fresh = _eligible(creation.order_id, actor, gateway)
@@ -95,6 +101,7 @@ def _finish(creation, actor, gateway, result):
     return result.order_id
 
 
+# Unknown
 def _unknown(payment, reason):
     payment.gateway_order_state = State.UNKNOWN
     payment.reconciliation_required = True
@@ -102,6 +109,7 @@ def _unknown(payment, reason):
     payment._save_financial_state()
 
 
+# Failure
 @_atomic
 def _failure(creation, *, refused=False):
     # Independent of the caller's current privileges. Only close our own committed intent.
@@ -117,6 +125,7 @@ def _failure(creation, *, refused=False):
         _unknown(payment, "GATEWAY_CREATION_UNCERTAIN")
 
 
+# Create Gateway Order
 def create_gateway_order(*, order, actor):
     """Return the stored provider ID. Call outside ATOMIC_REQUESTS and any manual transaction."""
     _outside_transaction()
@@ -144,6 +153,7 @@ def create_gateway_order(*, order, actor):
         raise GatewayError("gateway_review_required") from None
 
 
+# Verify Checkout Signature
 @_atomic
 def verify_checkout_signature(*, order, actor, reported_order_id, payment_id, signature):
     """Local authenticity check only. Never change order, attempt or payment balances."""
@@ -156,6 +166,7 @@ def verify_checkout_signature(*, order, actor, reported_order_id, payment_id, si
                                     payment_id=payment_id, signature=signature)
 
 
+# Checkout Snapshot
 @_atomic
 def _checkout_snapshot(order, actor, gateway, retry, key, *, bind=False):
     from hashlib import sha256
@@ -182,6 +193,7 @@ def _checkout_snapshot(order, actor, gateway, retry, key, *, bind=False):
     return payment
 
 
+# Checkout Configuration
 def checkout_configuration(*, order, actor, idempotency_key, retry=False):
     """A retry can reopen only an existing, unpaid order with known failed attempts."""
     _outside_transaction()

@@ -24,3 +24,9 @@ PyYAML>=6.0.0
 
 # Razorpay SDK and HTTP transport
 razorpay==2.0.2
+
+# Authenticated field encryption and cryptographic primitives
+cryptography>=44.0.0
+
+reportlab==5.2.0
+font-roboto==0.0.1

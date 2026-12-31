@@ -8,6 +8,7 @@ from django.contrib.auth.admin import UserAdmin
 from .models import User, Address
 
 
+# Custom User Admin
 @admin.register(User)
 class CustomUserAdmin(SuperuserAdminWrites, UserAdmin):
 
@@ -109,6 +110,7 @@ class CustomUserAdmin(SuperuserAdminWrites, UserAdmin):
     )
 
 
+# Address Admin
 @admin.register(Address)
 class AddressAdmin(admin.ModelAdmin):
 
@@ -146,6 +148,7 @@ class AddressAdmin(admin.ModelAdmin):
 admin.site.unregister(Group)
 
 
+# Protected Group Admin
 @admin.register(Group)
 class ProtectedGroupAdmin(SuperuserAdminWrites, GroupAdmin):
     pass

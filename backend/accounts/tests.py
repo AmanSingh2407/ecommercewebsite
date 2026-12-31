@@ -71,6 +71,7 @@ from authorization.models import Role
 User = get_user_model()
 
 
+# Account Authentication, OTP & Profile Test Suite
 class RegisterSerializerUnitTestCase(SimpleTestCase):
     """
     Tests for RegisterSerializer validation rules.
@@ -101,6 +102,7 @@ class RegisterSerializerUnitTestCase(SimpleTestCase):
         self.assertIn("email", serializer.errors)
 
 
+# Login Token Serializer Unit Test Case
 class LoginTokenSerializerUnitTestCase(SimpleTestCase):
     """
     Tests for CustomTokenObtainPairSerializer account status enforcement and token claims.
@@ -174,6 +176,7 @@ class LoginTokenSerializerUnitTestCase(SimpleTestCase):
         self.assertIn("order_manager", token["roles"])
 
 
+# Password Management Serializers Unit Test Case
 class PasswordManagementSerializersUnitTestCase(SimpleTestCase):
     """
     Tests for ChangePasswordSerializer, ForgotPasswordSerializer, and ResetPasswordSerializer.
@@ -207,6 +210,7 @@ class PasswordManagementSerializersUnitTestCase(SimpleTestCase):
         self.assertIn("new_password_confirm", serializer.errors)
 
 
+# Email Verification Service Test Case
 class EmailVerificationServiceTestCase(SimpleTestCase):
     """
     Unit tests for EmailVerificationService cryptographic token handling.
@@ -260,6 +264,7 @@ class EmailVerificationServiceTestCase(SimpleTestCase):
             mock_save.assert_not_called()
 
 
+# Phone OTP Service Test Case
 @override_settings(DEBUG=True, DEV_AUTH_ENABLED=True, SMS_GATEWAY_CONFIGURED=False)
 class PhoneOTPServiceTestCase(SimpleTestCase):
     """
@@ -336,6 +341,7 @@ class PhoneOTPServiceTestCase(SimpleTestCase):
         self.assertIn("expired or was not requested", str(ctx.exception))
 
 
+# User Profile Serializer Test Case
 class UserProfileSerializerTestCase(SimpleTestCase):
     """
     Tests for UserProfileSerializer and phone verification reset.
@@ -357,6 +363,7 @@ class UserProfileSerializerTestCase(SimpleTestCase):
             self.assertFalse(updated_user.phone_verified)
 
 
+# Throttling Configuration Test Case
 class ThrottlingConfigurationTestCase(SimpleTestCase):
     """
     Validates that DRF rate throttles are configured across sensitive auth endpoints.
@@ -373,6 +380,7 @@ class ThrottlingConfigurationTestCase(SimpleTestCase):
         self.assertIn(OTPVerifyRateThrottle, VerifyPhoneOTPView.throttle_classes)
 
 
+# Address Serializer Unit Test Case
 class AddressSerializerUnitTestCase(SimpleTestCase):
     """
     Tests for AddressSerializer fields and validation.
@@ -399,6 +407,7 @@ class AddressSerializerUnitTestCase(SimpleTestCase):
         self.assertNotIn("tenant", serializer.data)
 
 
+# Staff Serializers Unit Test Case
 class StaffSerializersUnitTestCase(SimpleTestCase):
     """
     Tests for staff creation and dynamic role validation.
@@ -434,6 +443,7 @@ class StaffSerializersUnitTestCase(SimpleTestCase):
         self.assertIn("role_codes", serializer.errors)
 
 
+# Is Store Admin Permission Unit Test Case
 class IsStoreAdminPermissionUnitTestCase(SimpleTestCase):
     """
     Tests for IsStoreAdmin permission guard.
@@ -463,6 +473,7 @@ class IsStoreAdminPermissionUnitTestCase(SimpleTestCase):
         self.assertTrue(self.permission.has_permission(self.mock_request, self.mock_view))
 
 
+# Google Auth Service Test Case
 class GoogleAuthServiceTestCase(SimpleTestCase):
     """
     Unit tests for GoogleAuthService OAuth 2.0 token verification and account linking.
@@ -577,6 +588,7 @@ class GoogleAuthServiceTestCase(SimpleTestCase):
         self.assertIn("suspended", str(ctx.exception))
 
 
+# Two Step Login Service Test Case
 @override_settings(DEBUG=True, DEV_AUTH_ENABLED=True, SMS_GATEWAY_CONFIGURED=False)
 class TwoStepLoginServiceTestCase(SimpleTestCase):
     """
@@ -674,6 +686,7 @@ class TwoStepLoginServiceTestCase(SimpleTestCase):
         self.assertIn("Maximum verification attempts exceeded", str(ctx.exception))
 
 
+# Google And Two Step Views Test Case
 class GoogleAndTwoStepViewsTestCase(SimpleTestCase):
     """
     Tests for GoogleLoginView, LoginOTPChallengeView, LoginOTPVerifyView, and LoginOTPResendView.
@@ -690,6 +703,7 @@ class GoogleAndTwoStepViewsTestCase(SimpleTestCase):
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     DEBUG=False,
 )
+# Registration Email OTP Test Case
 class RegistrationEmailOTPTestCase(SimpleTestCase):
     """
     Comprehensive tests for Customer Registration Mandatory Email OTP Verification.

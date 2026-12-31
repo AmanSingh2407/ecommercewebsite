@@ -3,6 +3,7 @@ from django.urls import path
 from . import admin_views, views
 
 app_name = "orders"
+# Orders URL Routes
 urlpatterns = [
     path("admin/", admin_views.AdminOrderList.as_view(), name="admin-list"),
     path("admin/<uuid:id>/", admin_views.AdminOrderDetail.as_view(), name="admin-detail"),

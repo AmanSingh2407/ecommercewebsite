@@ -5,6 +5,7 @@ from .views import RazorpayWebhookView
 
 app_name = "payments"
 
+# Legacy Payment, COD, Refund & Webhook Routes
 urlpatterns = [
     path("refunds/", CustomerRefunds.as_view({"get": "list"}), name="refund-list"),
     path("refunds/<uuid:id>/", CustomerRefunds.as_view({"get": "retrieve"}), name="refund-detail"),

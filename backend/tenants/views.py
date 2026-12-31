@@ -27,10 +27,12 @@ User = get_user_model()
 # 1. Platform Super Admin Permission
 # --------------------------------------------------
 
+# Is Platform Super Admin
 class IsPlatformSuperAdmin(BasePermission):
 
     message = "Only platform administrators can perform this action."
 
+    # Permission Check
     def has_permission(self, request, view):
 
         return bool(
@@ -45,6 +47,7 @@ class IsPlatformSuperAdmin(BasePermission):
 # 2. Tenant List and Create
 # --------------------------------------------------
 
+# Tenant List Create Endpoint
 class TenantListCreateView(generics.ListCreateAPIView):
 
     permission_classes = [
@@ -54,6 +57,7 @@ class TenantListCreateView(generics.ListCreateAPIView):
 
     queryset = Tenant.objects.all().order_by("-created_at")
 
+    # Select Serializer
     def get_serializer_class(self):
 
         if self.request.method == "POST":
@@ -61,6 +65,7 @@ class TenantListCreateView(generics.ListCreateAPIView):
 
         return TenantSerializer
 
+    # Create Record
     @transaction.atomic
     def perform_create(self, serializer):
 
@@ -75,6 +80,7 @@ class TenantListCreateView(generics.ListCreateAPIView):
 # 3. Tenant Retrieve and Update
 # --------------------------------------------------
 
+# Tenant Detail Endpoint
 class TenantDetailView(generics.RetrieveUpdateAPIView):
 
     serializer_class = TenantSerializer
@@ -91,6 +97,7 @@ class TenantDetailView(generics.RetrieveUpdateAPIView):
 # 4. Tenant Domain List and Create
 # --------------------------------------------------
 
+# Domain List Create Endpoint
 class DomainListCreateView(generics.ListCreateAPIView):
 
     serializer_class = DomainSerializer
@@ -107,6 +114,7 @@ class DomainListCreateView(generics.ListCreateAPIView):
             pk=self.kwargs["tenant_id"]
         )
 
+    # Filter Queryset
     def get_queryset(self):
 
         tenant = self.get_tenant()
@@ -127,6 +135,7 @@ class DomainListCreateView(generics.ListCreateAPIView):
 # 5. Domain Retrieve, Update and Delete
 # --------------------------------------------------
 
+# Domain Detail Endpoint
 class DomainDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     serializer_class = DomainSerializer
@@ -136,6 +145,7 @@ class DomainDetailView(generics.RetrieveUpdateDestroyAPIView):
         IsPlatformSuperAdmin,
     ]
 
+    # Filter Queryset
     def get_queryset(self):
 
         return Domain.objects.filter(
@@ -157,6 +167,7 @@ class DomainDetailView(generics.RetrieveUpdateDestroyAPIView):
 # 6. Store Settings Retrieve and Update
 # --------------------------------------------------
 
+# Store Settings Detail Endpoint
 class StoreSettingsDetailView(generics.RetrieveUpdateAPIView):
 
     serializer_class = StoreSettingsSerializer
@@ -208,6 +219,7 @@ class StoreSettingsDetailView(generics.RetrieveUpdateAPIView):
 
         return tenant
 
+    # Fetch Target Record
     def get_object(self):
 
         tenant = self.get_tenant()

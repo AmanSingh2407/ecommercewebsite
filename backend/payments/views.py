@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
+# Razorpay Webhook Endpoint
 class RazorpayWebhookView(APIView):
     """Provider ingress only. No customer authentication, creation or capture."""
     authentication_classes = ()
@@ -26,6 +27,7 @@ class RazorpayWebhookView(APIView):
             (409, "Event ID conflict."), (413, "Body too large."), (415, "Expected JSON."),
             (503, "Event storage or signing configuration unavailable."))},
     )
+    # POST Handler
     def post(self, request):
         if request.content_type.split(";")[0].strip().lower() != "application/json":
             return Response(status=415)

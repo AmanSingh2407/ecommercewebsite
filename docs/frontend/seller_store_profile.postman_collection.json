@@ -1,0 +1,368 @@
+{
+  "info": {
+    "name": "SPA-6 + SPA-12F Seller Store Profile & Media",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "slug",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Seller - Get store profile",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_profile_retrieve\nGet authenticated vendor store profile\nReturns the seller-safe storefront profile, KYC verification boolean, media slot metadata & runtime capabilities, and server-derived allowed_actions. Active vendor OWNER only (STAFF denied).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Update store profile",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "vendor_store_profile_partial_update\nUpdate editable vendor store profile fields\nOWNER-only. Accepts only store_name, store_description, public_email, public_phone, website_url (HTTPS only), public_address, and social_links (approved HTTPS domains: facebook, instagram, linkedin, youtube, x). Protected fields (slug, commission_rate, status, vendor_id, legal/KYC/bank/RBAC/media fields) are rejected with 400. Suspended vendors receive 403; closed vendors receive 409. Logs STORE_PROFILE_UPDATED in VendorStatusHistory.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"store_name\": \"MindManthan Crafts Studio\",\n  \"store_description\": \"Handmade home goods.\",\n  \"public_email\": \"hello@example.invalid\",\n  \"public_phone\": \"+91 9876543210\",\n  \"website_url\": \"https://example.com\",\n  \"public_address\": {\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"postal_code\": \"560001\",\n    \"country\": \"IN\"\n  },\n  \"social_links\": {\n    \"instagram\": \"https://instagram.com/example\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Seller - Get store logo status",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/logo/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "logo",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_logo_retrieve\nGet vendor store logo metadata and capabilities\nOWNER-only vendor store logo metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Upload or replace store logo",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/logo/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "logo",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_logo_upload\nUpload or replace vendor store logo\nOWNER-only vendor store logo metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "disabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Seller - Delete store logo",
+      "request": {
+        "method": "DELETE",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/logo/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "logo",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_logo_delete\nRemove active vendor store logo association\nOWNER-only vendor store logo metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Stream store logo content",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/logo/content/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "logo",
+            "content",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_logo_content\nStream authenticated vendor's store logo\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Get store banner status",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/banner/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "banner",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_banner_retrieve\nGet vendor store banner metadata and capabilities\nOWNER-only vendor store banner metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Upload or replace store banner",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/banner/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "banner",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_banner_upload\nUpload or replace vendor store banner\nOWNER-only vendor store banner metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "disabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Seller - Delete store banner",
+      "request": {
+        "method": "DELETE",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/banner/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "banner",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_banner_delete\nRemove active vendor store banner association\nOWNER-only vendor store banner metadata, upload/replace, and removal (SPA-12F).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Seller - Stream store banner content",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/store-profile/banner/content/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "store-profile",
+            "banner",
+            "content",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "vendor_store_banner_content\nStream authenticated vendor's store banner\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Public - Get storefront profile",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/stores/{{slug}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "stores",
+            "{{slug}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_public_store_profile\nGet public vendor store profile\nReturns strictly approved public storefront fields and eligible logo/banner metadata for ACTIVE vendors. Requires MARKETPLACE_PUBLIC_CATALOG_ENABLED=true (returns 404 when disabled). Never exposes private account avatars or documents.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Public - Stream storefront logo",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/stores/{{slug}}/logo/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "stores",
+            "{{slug}}",
+            "logo",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_public_store_logo\nStream active vendor's eligible storefront logo\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Public - Stream storefront banner",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/catalog/marketplace/stores/{{slug}}/banner/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "catalog",
+            "marketplace",
+            "stores",
+            "{{slug}}",
+            "banner",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_public_store_banner\nStream active vendor's eligible storefront banner\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  }
+}

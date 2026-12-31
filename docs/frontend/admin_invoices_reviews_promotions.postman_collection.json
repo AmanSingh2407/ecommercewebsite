@@ -1,0 +1,822 @@
+{
+  "info": {
+    "name": "MindManthan Admin — Invoices, Reviews & Promotions",
+    "description": "Generated directly from verified schema.yml (18 ops). No real credentials. Use a non-superuser unaffiliated RBAC admin where noted.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "code",
+      "value": ""
+    },
+    {
+      "key": "coupon_id",
+      "value": ""
+    },
+    {
+      "key": "currency",
+      "value": ""
+    },
+    {
+      "key": "date_from",
+      "value": ""
+    },
+    {
+      "key": "date_to",
+      "value": ""
+    },
+    {
+      "key": "discount_type",
+      "value": ""
+    },
+    {
+      "key": "discount_value",
+      "value": ""
+    },
+    {
+      "key": "effective_status",
+      "value": ""
+    },
+    {
+      "key": "expired",
+      "value": ""
+    },
+    {
+      "key": "financial_year",
+      "value": ""
+    },
+    {
+      "key": "format",
+      "value": ""
+    },
+    {
+      "key": "funding_source",
+      "value": ""
+    },
+    {
+      "key": "invoice_id",
+      "value": ""
+    },
+    {
+      "key": "invoice_number",
+      "value": ""
+    },
+    {
+      "key": "is_active",
+      "value": ""
+    },
+    {
+      "key": "order_number",
+      "value": ""
+    },
+    {
+      "key": "ordering",
+      "value": ""
+    },
+    {
+      "key": "owner_type",
+      "value": ""
+    },
+    {
+      "key": "review_id",
+      "value": ""
+    },
+    {
+      "key": "search",
+      "value": ""
+    },
+    {
+      "key": "starts_at",
+      "value": ""
+    },
+    {
+      "key": "status",
+      "value": ""
+    },
+    {
+      "key": "suborder_id",
+      "value": ""
+    },
+    {
+      "key": "suborder_number",
+      "value": ""
+    },
+    {
+      "key": "valid_from",
+      "value": ""
+    },
+    {
+      "key": "valid_to",
+      "value": ""
+    },
+    {
+      "key": "vendor_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "GET admin_invoice_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/invoices/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "invoices",
+            ""
+          ],
+          "query": [
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "financial_year",
+              "value": "{{financial_year}}",
+              "disabled": true
+            },
+            {
+              "key": "invoice_number",
+              "value": "{{invoice_number}}",
+              "disabled": true
+            },
+            {
+              "key": "order_number",
+              "value": "{{order_number}}",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "status",
+              "value": "{{status}}",
+              "disabled": true
+            },
+            {
+              "key": "suborder_number",
+              "value": "{{suborder_number}}",
+              "disabled": true
+            },
+            {
+              "key": "vendor_id",
+              "value": "{{vendor_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "admin_invoice_list\n\nUnaffiliated non-superuser with orders.invoice.view or orders.invoice.manage for prepare. Draft PDFs only. Legal issuance disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_invoice_prepare",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/invoices/prepare/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "invoices",
+            "prepare",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "admin_invoice_prepare\n\nUnaffiliated non-superuser with orders.invoice.view or orders.invoice.manage for prepare. Draft PDFs only. Legal issuance disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"suborder_id\": \"{{suborder_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET admin_invoice_detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/invoices/{{invoice_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "invoices",
+            "{{invoice_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_invoice_detail\n\nUnaffiliated non-superuser with orders.invoice.view or orders.invoice.manage for prepare. Draft PDFs only. Legal issuance disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_invoice_download",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/invoices/{{invoice_id}}/download/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "invoices",
+            "{{invoice_id}}",
+            "download",
+            ""
+          ],
+          "query": [
+            {
+              "key": "format",
+              "value": "{{format}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "admin_invoice_download\n\nUnaffiliated non-superuser with orders.invoice.view or orders.invoice.manage for prepare. Draft PDFs only. Legal issuance disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_invoice_items",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/invoices/{{invoice_id}}/items/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "invoices",
+            "{{invoice_id}}",
+            "items",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "header": [],
+        "description": "admin_invoice_items\n\nUnaffiliated non-superuser with orders.invoice.view or orders.invoice.manage for prepare. Draft PDFs only. Legal issuance disabled.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET marketplace_reviews_admin_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "status",
+              "value": "{{status}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_admin_list\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET marketplace_reviews_admin_detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_reviews_admin_detail\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_reviews_admin_approve",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/approve/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "approve",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_approve\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Manual content assessment.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_reviews_admin_hide",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/hide/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "hide",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_hide\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Manual content assessment.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_reviews_admin_reject",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/reject/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "reject",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_reject\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Manual content assessment.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_reviews_admin_restore",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/reviews/{{review_id}}/restore/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "reviews",
+            "{{review_id}}",
+            "restore",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_reviews_admin_restore\n\nRequires MARKETPLACE_REVIEWS_ENABLED. JWT and reviews.admin.view. No vendor affiliation, superuser bypass or self-review. Decisions require reviews.admin.moderate, a reason and MARKETPLACE_REVIEW_MODERATION_ENABLED.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Manual content assessment.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET marketplace_admin_coupons_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            ""
+          ],
+          "query": [
+            {
+              "key": "code",
+              "value": "{{code}}",
+              "disabled": true
+            },
+            {
+              "key": "currency",
+              "value": "{{currency}}",
+              "disabled": true
+            },
+            {
+              "key": "discount_type",
+              "value": "{{discount_type}}",
+              "disabled": true
+            },
+            {
+              "key": "effective_status",
+              "value": "{{effective_status}}",
+              "disabled": true
+            },
+            {
+              "key": "expired",
+              "value": "{{expired}}",
+              "disabled": true
+            },
+            {
+              "key": "funding_source",
+              "value": "{{funding_source}}",
+              "disabled": true
+            },
+            {
+              "key": "is_active",
+              "value": "{{is_active}}",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "{{ordering}}",
+              "disabled": true
+            },
+            {
+              "key": "owner_type",
+              "value": "{{owner_type}}",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "search",
+              "value": "{{search}}",
+              "disabled": true
+            },
+            {
+              "key": "valid_from",
+              "value": "{{valid_from}}",
+              "disabled": true
+            },
+            {
+              "key": "valid_to",
+              "value": "{{valid_to}}",
+              "disabled": true
+            },
+            {
+              "key": "vendor_id",
+              "value": "{{vendor_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_coupons_list\n\nGate-independent administrative coupon list (requires `promotions.marketplace.view`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_admin_coupons_create",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_coupons_create\n\nCreate a platform or vendor coupon (requires `promotions.marketplace.manage`). Blocks vendor-funded platform promotions.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"{{code}}\",\n  \"name\": \"Example\",\n  \"discount_type\": \"PERCENTAGE\",\n  \"discount_value\": \"{{discount_value}}\",\n  \"starts_at\": \"{{starts_at}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET marketplace_admin_coupons_retrieve",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/{{coupon_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            "{{coupon_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_coupons_retrieve\n\nRetrieve coupon details (requires `promotions.marketplace.view`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "PATCH marketplace_admin_coupons_partial_update",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/{{coupon_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            "{{coupon_id}}",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_coupons_partial_update\n\nUpdate allowed fields on a coupon (requires `promotions.marketplace.manage`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_admin_coupons_activate",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/{{coupon_id}}/activate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            "{{coupon_id}}",
+            "activate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_coupons_activate\n\nActivate a coupon (requires `promotions.marketplace.manage`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_admin_coupons_deactivate",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/{{coupon_id}}/deactivate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            "{{coupon_id}}",
+            "deactivate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_coupons_deactivate\n\nDeactivate a coupon (requires `promotions.marketplace.manage`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET marketplace_admin_coupon_redemptions_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/promotions/marketplace/coupons/{{coupon_id}}/redemptions/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "promotions",
+            "marketplace",
+            "coupons",
+            "{{coupon_id}}",
+            "redemptions",
+            ""
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "status",
+              "value": "{{status}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_coupon_redemptions_list\n\nRead-only redemption monitoring for a coupon (requires `promotions.marketplace.view`). No redemption mutation/reset endpoints exist.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    }
+  ]
+}

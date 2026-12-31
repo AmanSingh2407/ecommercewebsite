@@ -5,6 +5,7 @@ from rest_framework.permissions import BasePermission
 from authorization.services import has_permission
 
 
+# Has Shipping Permission
 class HasShippingPermission(BasePermission):
     message = "You do not have permission for this shipping operation."
     actions = {
@@ -13,6 +14,7 @@ class HasShippingPermission(BasePermission):
         "activate": "activate", "deactivate": "deactivate",
     }
 
+    # Permission Check
     def has_permission(self, request, view):
         user = request.user
         if (not user.is_authenticated or not user.is_active

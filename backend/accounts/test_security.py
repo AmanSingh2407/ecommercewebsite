@@ -19,6 +19,7 @@ from .throttles import LoginRateThrottle
 User = get_user_model()
 
 
+# Authentication Security Tests
 @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
 class AuthenticationSecurityTests(TestCase):
     def setUp(self):

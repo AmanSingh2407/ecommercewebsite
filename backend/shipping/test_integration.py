@@ -9,6 +9,7 @@ from .models import ShippingMethod, ShippingRate, ShippingZone, ShippingZoneRule
 from .services import calculate_shipping_quote
 
 
+# Shipping Integration Tests
 class ShippingIntegrationTests(TestCase):
     def setUp(self):
         zone = ShippingZone.objects.create(name="Domestic", code="domestic")

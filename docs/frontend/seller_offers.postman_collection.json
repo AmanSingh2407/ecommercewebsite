@@ -1,0 +1,660 @@
+{
+  "info": {
+    "name": "MindManthan Seller Offers & Pricing",
+    "description": "22 operations under /api/v1/vendor/offers/ covering shared master catalog discovery, offer lifecycle, pricing, and bulk tiers.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "offer_id",
+      "value": ""
+    },
+    {
+      "key": "price_id",
+      "value": ""
+    },
+    {
+      "key": "product_id",
+      "value": ""
+    },
+    {
+      "key": "search",
+      "value": ""
+    },
+    {
+      "key": "tax_rate_id",
+      "value": ""
+    },
+    {
+      "key": "unit_selling_price",
+      "value": ""
+    },
+    {
+      "key": "variant_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Search Master Products",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/masters/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "masters",
+            ""
+          ],
+          "query": [
+            {
+              "key": "search",
+              "value": "{{search}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_masters_list\nSearch available master products\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Retrieve Master Product",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/masters/{{product_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "masters",
+            "{{product_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_masters_retrieve\nRetrieve master product details\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "List Master Product Variants",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/masters/{{product_id}}/variants/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "masters",
+            "{{product_id}}",
+            "variants",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_masters_variants_list\nList active variants for a master product\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "List Vendor Offers",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_list\nList authenticated vendor's offers (paginated)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Create Vendor Offer Draft",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "v1_vendor_offers_create\nCreate a private vendor offer draft\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"product_id\": \"{{product_id}}\",\n  \"variant_id\": \"{{variant_id}}\",\n  \"seller_sku\": \"SKU-EXAMPLE-001\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Retrieve Vendor Offer",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_retrieve\nRetrieve one vendor offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Update Vendor Offer SKU",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "v1_vendor_offers_partial_update\nUpdate editable offer attributes (identity fields are immutable)\nOffer identity is permanent; returns 409 UNSUPPORTED_OFFER_CHANGE.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"seller_sku\": \"SKU-EXAMPLE-002\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Submit Offer",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/submit/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "submit",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_submit_create\nSubmit a DRAFT offer for review\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Resubmit Offer",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/resubmit/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "resubmit",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_resubmit_create\nResubmit a REJECTED or WITHDRAWN offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Withdraw Offer",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/withdraw/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "withdraw",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_withdraw_create\nWithdraw a PENDING_REVIEW submission\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Deactivate Offer",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/deactivate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "deactivate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_deactivate_create\nDeactivate an APPROVED offer (seller-controlled)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Reactivate Offer",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/reactivate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "reactivate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_reactivate_create\nReactivate a seller-deactivated APPROVED offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Offer Review History",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/history/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "history",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_history_list\nRetrieve seller-safe review history for an offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "List Offer Prices",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/?currency=INR&include_inactive=true",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "INR"
+            },
+            {
+              "key": "include_inactive",
+              "value": "true"
+            }
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_prices_list\nList prices for an authorized vendor offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Create Offer Price",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "v1_vendor_offers_prices_create\nCreate an offer price (Decimal monetary strings, explicit ISO 4217 currency)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"currency\": \"INR\",\n  \"mrp\": \"1000.00\",\n  \"selling_price\": \"799.00\",\n  \"tax_rate_id\": \"{{tax_rate_id}}\",\n  \"is_tax_inclusive\": true,\n  \"effective_from\": \"2026-12-28T00:00:00Z\",\n  \"is_active\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Retrieve Offer Price",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_prices_retrieve\nRetrieve a single offer price\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Update Offer Price",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "v1_vendor_offers_prices_partial_update\nUpdate mutable fields on an offer price\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"selling_price\": \"749.00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Activate Offer Price",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/activate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            "activate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_prices_activate_create\nActivate an offer price\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Deactivate Offer Price",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/deactivate/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            "deactivate",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_prices_deactivate_create\nDeactivate an offer price\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Get Bulk Price Tiers",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/bulk-tiers/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            "bulk-tiers",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_prices_bulk_tiers_list\nRetrieve bulk pricing tiers for an offer price\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "Replace Bulk Price Tiers",
+      "request": {
+        "method": "PUT",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/prices/{{price_id}}/bulk-tiers/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "prices",
+            "{{price_id}}",
+            "bulk-tiers",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "v1_vendor_offers_prices_bulk_tiers_update\nAtomically replace active bulk pricing tiers\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tiers\": [\n    {\n      \"min_quantity\": 1,\n      \"unit_selling_price\": \"{{unit_selling_price}}\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Offer Price History",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/vendor/offers/{{offer_id}}/price-history/?currency=INR",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "vendor",
+            "offers",
+            "{{offer_id}}",
+            "price-history",
+            ""
+          ],
+          "query": [
+            {
+              "key": "currency",
+              "value": "INR"
+            }
+          ]
+        },
+        "header": [],
+        "description": "v1_vendor_offers_price_history_list\nRetrieve append-only price history for an offer\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    }
+  ]
+}

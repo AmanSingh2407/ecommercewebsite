@@ -27,6 +27,7 @@ COLLECTION = dict(id=PID, collected_amount="100.00", currency="INR", status="REC
 REVIEW = dict(payment_id=PID, status="PENDING", reconciliation_required=True)
 
 
+# Contract
 def contract(name, output, example, permission="", body=None, sample=None, query=None, note=""):
     examples = [OpenApiExample("Response excerpt", value=example, response_only=True)]
     if sample is not None:
@@ -47,18 +48,21 @@ def contract(name, output, example, permission="", body=None, sample=None, query
     return apply
 
 
+# Pages
 class Pages(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
     max_page_size = 100
 
 
+# Validated
 def validated(serializer, data):
     obj = serializer(data=data)
     obj.is_valid(raise_exception=True)
     return obj.validated_data
 
 
+# Financial API
 class FinancialAPI(viewsets.GenericViewSet):
     authentication_classes = [AccountJWTAuthentication]
     permission_classes = [permissions.IsAuthenticated, IsActiveCustomer]
@@ -114,23 +118,27 @@ class FinancialAPI(viewsets.GenericViewSet):
         return self.get_paginated_response(output(page, many=True).data)
 
 
+# Exceptions Code
 def exceptions_code(status):
     return {400: "invalid_request", 401: "authentication_required", 403: "forbidden",
             404: "not_found", 429: "rate_limited"}.get(status, "request_rejected")
 
 
+# Customer
 class Customer(FinancialAPI):
+    # List Endpoint
     @contract("history", s.PaymentSummary, SUMMARY, query=s.PaymentQuery)
     def list(self, request):
         return self.page(access.payments_for(request.user), s.PaymentQuery, s.PaymentSummary)
 
+    # Detail Endpoint
     @contract("detail", s.PaymentSummary, SUMMARY)
     def retrieve(self, request, id):
         row = get_object_or_404(access.payments_for(request.user), pk=id)
         return Response(s.PaymentSummary(row).data)
 
     def start(self, request, retry, key, **lookup):
-        row = get_object_or_404(Payment, order__customer=request.user, **lookup)
+        row = get_object_or_404(Payment, order__customer=request.user, order__order_scope="LEGACY", **lookup)
         result = gateway_orders.checkout_configuration(
             order=row.order_id, actor=request.user, retry=retry,
             idempotency_key=key)
@@ -153,7 +161,7 @@ class Customer(FinancialAPI):
                           razorpay_signature="<checkout signature>"),
               note="Check returned order_payment_status. An accepted callback can still be pending.")
     def verify(self, request, id):
-        row = get_object_or_404(Payment, pk=id, order__customer=request.user)
+        row = get_object_or_404(Payment, pk=id, order__customer=request.user, order__order_scope="LEGACY")
         data = validated(s.VerifyInput, request.data)
         settlement.verify_payment(order=row.order_id, actor=request.user,
                                   reported_order_id=data["razorpay_order_id"],
@@ -161,13 +169,16 @@ class Customer(FinancialAPI):
         return self.retrieve(request, id)
 
 
+# Admin
 class Admin(FinancialAPI):
     admin = True
 
+    # List Endpoint
     @contract("admin_list", s.AdminPaymentSummary, SUMMARY, "payment.view", query=s.AdminPaymentQuery)
     def list(self, request):
         return self.page(access.payments_for(request.user, admin=True), s.AdminPaymentQuery, s.AdminPaymentSummary)
 
+    # Detail Endpoint
     @contract("admin_detail", s.AdminPaymentDetail, SUMMARY, ("payment.view", "transaction.view"))
     def retrieve(self, request, id):
         row = get_object_or_404(access.payments_for(request.user, admin=True, detail=True), pk=id)
@@ -227,14 +238,17 @@ class Admin(FinancialAPI):
         return self.collection(id, services.reject_cod_collection, s.ReasonInput)
 
 
+# Events
 class Events(FinancialAPI):
     admin = True
     queryset = PaymentWebhookEvent.objects.none()
 
+    # List Endpoint
     @contract("events", s.EventSummary, EVENT, "webhook.view", query=s.WebhookQuery)
     def list(self, request):
         return self.page(access.events_for(request.user), s.WebhookQuery, s.EventSummary, events=True)
 
+    # Detail Endpoint
     @contract("event", s.EventDetail, EVENT, "webhook.view")
     def retrieve(self, request, id):
         return Response(s.EventDetail(get_object_or_404(access.events_for(request.user), pk=id)).data)

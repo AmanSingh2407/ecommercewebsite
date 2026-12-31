@@ -25,6 +25,7 @@ from . import services as ledger
 from .models import CODCollection, Payment
 
 
+# Settlement Fixtures
 class SettlementFixtures(Fixtures):
     def setUp(self):
         super().setUp()
@@ -61,6 +62,7 @@ class SettlementFixtures(Fixtures):
         return ledger.verify_cod_collection(order=order, actor=self.reviewer)
 
 
+# Payment Services Tests
 class PaymentServicesTests(SettlementFixtures, TestCase):
     def test_order_snapshot_replay_and_ownership(self):
         order = self.place()
@@ -246,6 +248,7 @@ class PaymentServicesTests(SettlementFixtures, TestCase):
             order.save()
 
 
+# Settlement Race Tests
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL locks")
 class SettlementRaceTests(SettlementFixtures, TransactionTestCase):
     def race(self, operation):

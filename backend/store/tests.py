@@ -16,6 +16,7 @@ from store.serializers import (
 from store.views import IsStoreAdmin
 
 
+# Store Profile Unit Test Case
 class StoreProfileUnitTestCase(SimpleTestCase):
     """
     Tests for StoreProfile model and singleton enforcement logic.
@@ -42,6 +43,7 @@ class StoreProfileUnitTestCase(SimpleTestCase):
         self.assertIn("Only one StoreProfile instance is allowed", str(ctx.exception))
 
 
+# Store Config Unit Test Case
 class StoreConfigUnitTestCase(SimpleTestCase):
     """
     Tests for StoreConfig model, currency/timezone validation, and vendor modes.
@@ -90,6 +92,7 @@ class StoreConfigUnitTestCase(SimpleTestCase):
         self.assertIn("Only one StoreConfig instance is allowed", str(ctx.exception))
 
 
+# Store Serializer Validation Test Case
 class StoreSerializerValidationTestCase(SimpleTestCase):
     """
     Tests for serializer-level validations (currencies, modules, timezones).
@@ -144,6 +147,7 @@ class StoreSerializerValidationTestCase(SimpleTestCase):
         self.assertNotIn("created_at", serializer.data)
 
 
+# Store Authorization Test Case
 class StoreAuthorizationTestCase(SimpleTestCase):
     """
     Tests for IsStoreAdmin permission class.

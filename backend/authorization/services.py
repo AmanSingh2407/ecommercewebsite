@@ -10,6 +10,7 @@ from .models import Role, Permission, RolePermission, UserRoleAssignment
 STORE_OWNER_ROLE_CODE = "store_owner"
 
 
+# Get User Roles
 def get_user_roles(user):
     """
     Retrieves all currently effective Role instances for the given user.
@@ -27,11 +28,13 @@ def get_user_roles(user):
     ).distinct()
 
 
+# Models Q Expiry
 def models_q_expiry(now, prefix=""):
     p = f"{prefix}__" if prefix else ""
     return Q(**{f"{p}user_assignments__expires_at__isnull": True}) | Q(**{f"{p}user_assignments__expires_at__gt": now})
 
 
+# Effective User Permission Resolution
 def get_user_permissions(user, request=None) -> set[str]:
     """
     Aggregates all effective permission codes for a user across all assigned active roles.
@@ -71,6 +74,7 @@ def get_user_permissions(user, request=None) -> set[str]:
     return perms
 
 
+# Dynamic RBAC Permission Check
 def has_permission(user, permission_code: str, request=None) -> bool:
     """
     Evaluates whether a user holds a specific permission code.
@@ -83,6 +87,7 @@ def has_permission(user, permission_code: str, request=None) -> bool:
     return user.is_superuser or permission_code.strip().lower() in effective_perms
 
 
+# Has Role
 def has_role(user, role_code: str) -> bool:
     """
     Checks if a user is actively assigned a specific role code.
@@ -101,6 +106,7 @@ def has_role(user, role_code: str) -> bool:
     ).exists()
 
 
+# Lock Access
 def lock_access(actor, action, target=None):
     """Within atomic(), serialize administrative writes in role then user PK order."""
     if not actor or not actor.pk:
@@ -128,6 +134,7 @@ def lock_access(actor, action, target=None):
     return actor, target, roles
 
 
+# Check Scope
 def check_scope(actor, role, codes=(), *, grant=None, until=None):
     """Only durable authority can grant permanent access or edit role definitions."""
     if not role:
@@ -152,6 +159,7 @@ def check_scope(actor, role, codes=(), *, grant=None, until=None):
         raise PermissionDenied("Role exceeds your delegation scope.")
 
 
+# Locked Custom Role
 def locked_custom_role(actor, role_id, action):
     actor, _, roles = lock_access(actor, action)
     role = roles.get(role_id)
@@ -165,6 +173,7 @@ def locked_custom_role(actor, role_id, action):
     return actor, role
 
 
+# Replace Role Permissions
 @transaction.atomic
 def replace_role_permissions(actor, role_id, codes):
     action = "authorization.role.manage_permissions"
@@ -183,6 +192,7 @@ def replace_role_permissions(actor, role_id, codes):
     return role
 
 
+# Protect Last Owner
 def protect_last_owner(user):
     if has_role(user, STORE_OWNER_ROLE_CODE) and not UserRoleAssignment.objects.filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
@@ -192,6 +202,7 @@ def protect_last_owner(user):
         raise ValidationError("Cannot remove the last active Store Owner.")
 
 
+# Assign Role To User
 @transaction.atomic
 def assign_role_to_user(user, role: Role, assigned_by=None, expires_at=None):
     if not role.is_active:
@@ -211,6 +222,7 @@ def assign_role_to_user(user, role: Role, assigned_by=None, expires_at=None):
     return assignment
 
 
+# Remove Role From User
 @transaction.atomic
 def remove_role_from_user(user, role: Role, removed_by=None):
     actor, user, roles = lock_access(removed_by, "authorization.user_role.remove", user)

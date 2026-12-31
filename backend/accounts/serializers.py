@@ -7,13 +7,15 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import Address
+from .profile_picture_services import get_profile_picture_status
 from .services import record_login_failure
-from authorization.models import Role, UserRoleAssignment
-from authorization.services import get_user_roles, assign_role_to_user, remove_role_from_user
+from authorization.models import Role
+from authorization.services import get_user_roles
 
 User = get_user_model()
 
 
+# Get Client Ip
 def get_client_ip(request):
     """
     Utility to extract client IP address from HTTP request.
@@ -24,7 +26,6 @@ def get_client_ip(request):
     if settings.TRUST_NGINX_PROXY and x_forwarded_for:
         return x_forwarded_for.split(",")[-1].strip()
     return request.META.get("REMOTE_ADDR")
-
 
 
 # Customer Registration Serializer
@@ -54,12 +55,14 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("This email is already registered.")
         return value
 
+    # Input Validation
     def validate(self, data):
         if data["password"] != data["password2"]:
             raise serializers.ValidationError({"password2": "Passwords do not match."})
         validate_password(data["password"])
         return data
 
+    # Create Operation
     def create(self, validated_data):
         validated_data.pop("password2")
         password = validated_data.pop("password")
@@ -72,7 +75,6 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
 
 
-
 # Login & JWT Token Serializer with Account Status Enforcement
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     """
@@ -80,6 +82,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     Embeds user profile and dynamic roles in the JWT payload.
     """
 
+    # Input Validation
     def validate(self, attrs):
         email = attrs.get(self.username_field, "").strip().lower()
         password = attrs.get("password")
@@ -170,18 +173,71 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return token
 
 
-
 # 3. User Profile Serializer
 class RoleSummarySerializer(serializers.Serializer):
     name = serializers.CharField()
     code = serializers.CharField()
 
 
+# Profile Picture Status Serializer
+class ProfilePictureStatusSerializer(serializers.Serializer):
+    """Account-scoped profile picture metadata and capabilities (SPA-9 + SPA-12F)."""
+
+    scope = serializers.CharField(read_only=True)
+    asset_id = serializers.UUIDField(read_only=True, allow_null=True)
+    profile_picture_url = serializers.CharField(read_only=True, allow_null=True)
+    has_profile_picture = serializers.BooleanField(read_only=True)
+    processing_status = serializers.CharField(read_only=True, allow_null=True)
+    availability_status = serializers.CharField(read_only=True)
+    content_type = serializers.CharField(read_only=True, allow_null=True)
+    width = serializers.IntegerField(read_only=True, allow_null=True)
+    height = serializers.IntegerField(read_only=True, allow_null=True)
+    byte_size = serializers.IntegerField(read_only=True, allow_null=True)
+    default_avatar_mode = serializers.CharField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    upload_enabled = serializers.BooleanField(read_only=True)
+    replace_enabled = serializers.BooleanField(read_only=True)
+    remove_enabled = serializers.BooleanField(read_only=True)
+    allowed_actions = serializers.ListField(child=serializers.CharField(), read_only=True)
+    unavailable_reason = serializers.CharField(read_only=True, allow_null=True)
+    infrastructure_blockers = serializers.ListField(child=serializers.CharField(), read_only=True)
+    allowed_content_types = serializers.ListField(child=serializers.CharField(), read_only=True)
+    max_bytes = serializers.IntegerField(read_only=True, allow_null=True)
+    max_width = serializers.IntegerField(read_only=True, allow_null=True)
+    max_height = serializers.IntegerField(read_only=True, allow_null=True)
+    max_pixels = serializers.IntegerField(read_only=True, allow_null=True)
+    scope_isolation_note = serializers.CharField(read_only=True)
+
+
+# Profile Picture Upload Serializer
+class ProfilePictureUploadSerializer(serializers.Serializer):
+    """Strict multipart image upload serializer (rejects client-controlled metadata)."""
+
+    file = serializers.FileField(write_only=True)
+
+    def to_internal_value(self, data):
+        unexpected = sorted(set(data.keys()) - {"file"}) if hasattr(data, "keys") else []
+        if unexpected:
+            raise serializers.ValidationError(
+                {"unexpected_fields": [f"Field '{name}' is not allowed." for name in unexpected]}
+            )
+        return super().to_internal_value(data)
+
+
+# Profile Picture Error Serializer
+class ProfilePictureErrorSerializer(serializers.Serializer):
+    code = serializers.CharField(read_only=True)
+    detail = serializers.CharField(read_only=True)
+    blockers = serializers.ListField(child=serializers.CharField(), read_only=True, required=False)
+
+
+# Account Profile Response & Update Validation
 class UserProfileSerializer(serializers.ModelSerializer):
     """
     User Profile Serializer with dynamic roles integration.
     """
     roles = serializers.SerializerMethodField()
+    profile_picture = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -195,6 +251,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "email_verified",
             "phone_verified",
             "roles",
+            "profile_picture",
             "last_login",
             "created_at",
             "updated_at",
@@ -206,6 +263,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "email_verified",
             "phone_verified",
             "roles",
+            "profile_picture",
             "last_login",
             "created_at",
             "updated_at",
@@ -218,6 +276,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
             for r in get_user_roles(obj)
         ]
 
+    @extend_schema_field(ProfilePictureStatusSerializer)
+    def get_profile_picture(self, obj):
+        return get_profile_picture_status(user=obj)
+
+    # Update Operation
     def update(self, instance, validated_data):
         new_phone = validated_data.get("phone")
         if new_phone is not None and new_phone != instance.phone:
@@ -226,7 +289,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             setattr(instance, field, value)
         instance.save(update_fields=[*validated_data, "updated_at"])
         return instance
-
 
 
 # Password Management Serializers
@@ -238,6 +300,7 @@ class ChangePasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(write_only=True, required=True, min_length=8)
     new_password_confirm = serializers.CharField(write_only=True, required=True)
 
+    # Input Validation
     def validate(self, data):
         if data["new_password"] != data["new_password_confirm"]:
             raise serializers.ValidationError({"new_password_confirm": "New passwords do not match."})
@@ -245,6 +308,7 @@ class ChangePasswordSerializer(serializers.Serializer):
         return data
 
 
+# Forgot Password Serializer
 class ForgotPasswordSerializer(serializers.Serializer):
     """
     Public forgot password request serializer.
@@ -255,6 +319,7 @@ class ForgotPasswordSerializer(serializers.Serializer):
         return value.strip().lower()
 
 
+# Reset Password Serializer
 class ResetPasswordSerializer(serializers.Serializer):
     """
     Public reset password submission serializer.
@@ -264,6 +329,7 @@ class ResetPasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(required=True, min_length=8)
     new_password_confirm = serializers.CharField(required=True)
 
+    # Input Validation
     def validate(self, data):
         if data["new_password"] != data["new_password_confirm"]:
             raise serializers.ValidationError({"new_password_confirm": "Passwords do not match."})
@@ -280,6 +346,7 @@ class VerifyEmailSerializer(serializers.Serializer):
     otp = serializers.CharField(required=False, min_length=6, max_length=6, help_text="6-digit verification code sent to Gmail.")
     token = serializers.CharField(required=False, help_text="Cryptographic token from verification link.")
 
+    # Input Validation
     def validate(self, data):
         if not data.get("otp") and not data.get("token"):
             raise serializers.ValidationError("Either a 6-digit 'otp' code or 'token' is required.")
@@ -290,6 +357,7 @@ class VerifyEmailSerializer(serializers.Serializer):
         return data
 
 
+# Resend Email Verification Serializer
 class ResendEmailVerificationSerializer(serializers.Serializer):
     """
     Serializer to request a new email verification token.
@@ -300,6 +368,7 @@ class ResendEmailVerificationSerializer(serializers.Serializer):
         return value.strip().lower()
 
 
+# Send Phone OTP Serializer
 class SendPhoneOTPSerializer(serializers.Serializer):
     """
     Serializer to trigger a Phone OTP verification code.
@@ -312,6 +381,7 @@ class SendPhoneOTPSerializer(serializers.Serializer):
         return value
 
 
+# Verify Phone OTP Serializer
 class VerifyPhoneOTPSerializer(serializers.Serializer):
     """
     Serializer to verify a 6-digit phone OTP code.
@@ -325,9 +395,9 @@ class VerifyPhoneOTPSerializer(serializers.Serializer):
         return value
 
 
-
 # Google OAuth & Two-Step Login Serializers
 
+# Google Auth Serializer
 class GoogleAuthSerializer(serializers.Serializer):
     """
     Serializer for Google OAuth 2.0 ID Token verification.
@@ -338,6 +408,7 @@ class GoogleAuthSerializer(serializers.Serializer):
     )
 
 
+# Login OTP Challenge Input Serializer
 class LoginOTPChallengeInputSerializer(serializers.Serializer):
     """
     Step 1: Credential verification for Two-Step (2FA) Login.
@@ -346,6 +417,7 @@ class LoginOTPChallengeInputSerializer(serializers.Serializer):
     password = serializers.CharField(required=True, write_only=True)
 
 
+# Login OTP Challenge Response Serializer
 class LoginOTPChallengeResponseSerializer(serializers.Serializer):
     """
     Response structure for Step 1 challenge creation.
@@ -357,6 +429,7 @@ class LoginOTPChallengeResponseSerializer(serializers.Serializer):
     masked_phone = serializers.CharField()
 
 
+# Login OTP Verify Serializer
 class LoginOTPVerifySerializer(serializers.Serializer):
     """
     Step 2: OTP verification for Two-Step (2FA) Login.
@@ -379,6 +452,7 @@ class LoginOTPVerifySerializer(serializers.Serializer):
         return val
 
 
+# Login OTP Resend Serializer
 class LoginOTPResendSerializer(serializers.Serializer):
     """
     Resend OTP for an existing active Two-Step Login challenge.
@@ -391,6 +465,7 @@ class LoginOTPResendSerializer(serializers.Serializer):
 
 # Customer Address Serializer
 
+# Address Serializer
 class AddressSerializer(serializers.ModelSerializer):
     """
     Customer Address Serializer directly connected to User without tenant coupling.
@@ -423,9 +498,9 @@ class AddressSerializer(serializers.ModelSerializer):
         return value
 
 
-
 # Staff Management Serializers (Integrated with Dynamic RBAC)
 
+# Staff User Serializer
 class StaffUserSerializer(serializers.ModelSerializer):
     """
     Staff user presentation serializer showing assigned dynamic roles.
@@ -457,6 +532,7 @@ class StaffUserSerializer(serializers.ModelSerializer):
         ]
 
 
+# Staff Create Serializer
 class StaffCreateSerializer(serializers.Serializer):
     """
     Serializer to onboard a staff member and assign their initial dynamic roles.
@@ -493,6 +569,7 @@ class StaffCreateSerializer(serializers.Serializer):
         return value
 
 
+# Staff Update Serializer
 class StaffUpdateSerializer(serializers.ModelSerializer):
     """
     Serializer to update staff information and modify role assignments.

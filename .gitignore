@@ -77,3 +77,9 @@ htmlcov/
 # 10. Local Postman environments
 *.postman_environment.json
 !*.postman_environment.example.json
+
+# 11. Temporary validation databases, diagnostics and scratch settings
+.com1-validation-pg/
+.phase4g-diag/
+mv*_local.py
+mv*_isolated.py

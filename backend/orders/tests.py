@@ -19,6 +19,7 @@ from . import services as orders
 from .models import Order, OrderStatus as S
 
 
+# Fixtures
 class Fixtures(CartWishlistTestMixin):
     def setUp(self):
         super().setUp()
@@ -57,6 +58,7 @@ class Fixtures(CartWishlistTestMixin):
             return self.place(**changes)
 
 
+# Order Tests
 class OrderTests(Fixtures, TestCase):
     def test_placement_snapshots_replay(self):
         billing = self.make_address(self.customer)
@@ -239,6 +241,7 @@ class OrderTests(Fixtures, TestCase):
         self.assertFalse(StockReservation.objects.exists())
 
 
+# Race Tests
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL locks")
 class RaceTests(Fixtures, TransactionTestCase):
     def race(self, left, right):

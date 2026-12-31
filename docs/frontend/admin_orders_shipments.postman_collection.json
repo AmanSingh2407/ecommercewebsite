@@ -1,0 +1,1065 @@
+{
+  "info": {
+    "name": "MindManthan Admin — Orders & Shipments",
+    "description": "Admin orders and shipments plus SHIP-1 courier intake. Use an unaffiliated RBAC admin. The callback example is a dummy ping and requires approved local configuration.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "awb_number",
+      "value": ""
+    },
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "carrier_code",
+      "value": ""
+    },
+    {
+      "key": "created_from",
+      "value": ""
+    },
+    {
+      "key": "created_to",
+      "value": ""
+    },
+    {
+      "key": "customer_email",
+      "value": ""
+    },
+    {
+      "key": "customer_id",
+      "value": ""
+    },
+    {
+      "key": "date_from",
+      "value": ""
+    },
+    {
+      "key": "date_to",
+      "value": ""
+    },
+    {
+      "key": "id",
+      "value": ""
+    },
+    {
+      "key": "idempotency_key",
+      "value": ""
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "order_item_id",
+      "value": ""
+    },
+    {
+      "key": "order_number",
+      "value": ""
+    },
+    {
+      "key": "ordering",
+      "value": ""
+    },
+    {
+      "key": "payment_method",
+      "value": ""
+    },
+    {
+      "key": "payment_status",
+      "value": ""
+    },
+    {
+      "key": "search",
+      "value": ""
+    },
+    {
+      "key": "shipment_id",
+      "value": ""
+    },
+    {
+      "key": "shipment_number",
+      "value": ""
+    },
+    {
+      "key": "status",
+      "value": ""
+    },
+    {
+      "key": "suborder_id",
+      "value": ""
+    },
+    {
+      "key": "vendor_id",
+      "value": ""
+    },
+    {
+      "key": "warehouse_id",
+      "value": ""
+    },
+    {
+      "key": "courier_account",
+      "value": ""
+    },
+    {
+      "key": "courier_webhook_token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "GET admin_marketplace_orders_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_marketplace_orders_list\nList marketplace parent orders (requires orders.marketplace.view)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_marketplace_suborders_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/suborders/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "suborders",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_marketplace_suborders_list\nList marketplace vendor suborders (requires orders.suborder.view)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_marketplace_suborders_retrieve",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/suborders/{{suborder_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "suborders",
+            "{{suborder_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_marketplace_suborders_retrieve\nRetrieve marketplace vendor suborder detail (requires orders.suborder.view)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_marketplace_suborders_cancel",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/suborders/{{suborder_id}}/cancel/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "suborders",
+            "{{suborder_id}}",
+            "cancel",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "admin_marketplace_suborders_cancel\nCancel an eligible unpaid suborder (requires orders.suborder.cancel)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET admin_marketplace_suborders_history",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/suborders/{{suborder_id}}/history/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "suborders",
+            "{{suborder_id}}",
+            "history",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_marketplace_suborders_history\nRetrieve suborder status history (requires orders.suborder.view)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_marketplace_suborders_transition",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/suborders/{{suborder_id}}/transition/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "suborders",
+            "{{suborder_id}}",
+            "transition",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "admin_marketplace_suborders_transition\nControlled admin suborder transition (requires orders.suborder.manage; fulfillment fails closed)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"target_status\": \"PENDING\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET admin_marketplace_orders_retrieve",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/{{order_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "{{order_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_marketplace_orders_retrieve\nRetrieve marketplace parent order details (requires orders.marketplace.view)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_marketplace_orders_cancel",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/orders/marketplace/{{order_id}}/cancel/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "orders",
+            "marketplace",
+            "{{order_id}}",
+            "cancel",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "admin_marketplace_orders_cancel\nCancel an eligible unpaid marketplace parent order (requires orders.marketplace.cancel)\n\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET admin_orders_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            ""
+          ],
+          "query": [
+            {
+              "key": "customer_email",
+              "value": "{{customer_email}}",
+              "disabled": true
+            },
+            {
+              "key": "customer_id",
+              "value": "{{customer_id}}",
+              "disabled": true
+            },
+            {
+              "key": "date_from",
+              "value": "{{date_from}}",
+              "disabled": true
+            },
+            {
+              "key": "date_to",
+              "value": "{{date_to}}",
+              "disabled": true
+            },
+            {
+              "key": "ordering",
+              "value": "{{ordering}}",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "payment_method",
+              "value": "{{payment_method}}",
+              "disabled": true
+            },
+            {
+              "key": "payment_status",
+              "value": "{{payment_status}}",
+              "disabled": true
+            },
+            {
+              "key": "search",
+              "value": "{{search}}",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "{{status}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_list\n\nRequires orders.order.view. Search by partial order number. Dates are inclusive local placement dates. Page size defaults to 20, maximum 100.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_orders_detail",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_detail\n\nRequires orders.order.view. Read the original snapshots and customer instructions.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_orders_cancel",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/cancel/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "cancel",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "admin_orders_cancel\n\nRequires orders.order.cancel. Cancel eligible pending orders or confirmed unpaid COD before processing. Release holds or restore consumed stock with an audit movement. No refunds.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Customer requested cancellation\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST admin_orders_confirm",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/confirm/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "confirm",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_confirm\n\nRequires orders.order.update. Confirm a pending COD order and consume valid stock holds. No payment capture.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_orders_deliver",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/deliver/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "deliver",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_deliver\n\nRequires orders.order.update. Mark a shipped order delivered without changing payment status.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET admin_orders_history",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/history/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "history",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_history\n\nRequires orders.order.view. Chronological events with actor IDs and reasons.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_orders_pack",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/pack/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "pack",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_pack\n\nRequires orders.order.update. Mark a processing order packed.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_orders_process",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/process/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "process",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_process\n\nRequires orders.order.update. Start processing a confirmed order.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST admin_orders_ship",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/orders/admin/{{id}}/ship/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "orders",
+            "admin",
+            "{{id}}",
+            "ship",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "admin_orders_ship\n\nRequires orders.order.update. Mark a packed order shipped.\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "GET marketplace_admin_shipments_list",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/?page=1&page_size=20",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            ""
+          ],
+          "query": [
+            {
+              "key": "awb_number",
+              "value": "{{awb_number}}",
+              "disabled": true
+            },
+            {
+              "key": "carrier_code",
+              "value": "{{carrier_code}}",
+              "disabled": true
+            },
+            {
+              "key": "created_from",
+              "value": "{{created_from}}",
+              "disabled": true
+            },
+            {
+              "key": "created_to",
+              "value": "{{created_to}}",
+              "disabled": true
+            },
+            {
+              "key": "order_id",
+              "value": "{{order_id}}",
+              "disabled": true
+            },
+            {
+              "key": "order_number",
+              "value": "{{order_number}}",
+              "disabled": true
+            },
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "page_size",
+              "value": "20"
+            },
+            {
+              "key": "shipment_number",
+              "value": "{{shipment_number}}",
+              "disabled": true
+            },
+            {
+              "key": "status",
+              "value": "{{status}}",
+              "disabled": true
+            },
+            {
+              "key": "suborder_id",
+              "value": "{{suborder_id}}",
+              "disabled": true
+            },
+            {
+              "key": "vendor_id",
+              "value": "{{vendor_id}}",
+              "disabled": true
+            },
+            {
+              "key": "warehouse_id",
+              "value": "{{warehouse_id}}",
+              "disabled": true
+            }
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_shipments_list\n\nGate-independent administrative shipment list (requires `shipping.shipment.view`, no superuser bypass, no conflicted vendor membership).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_admin_shipments_create",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_shipments_create\n\nAuthorized administrative shipment creation (requires `shipping.shipment.manage`). Preserves paid/consumed/quantity/idempotency protections.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"suborder_id\": \"{{suborder_id}}\",\n  \"idempotency_key\": \"{{idempotency_key}}\",\n  \"items\": [\n    {\n      \"order_item_id\": \"{{order_item_id}}\",\n      \"quantity\": 1\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET marketplace_admin_shipments_retrieve",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_shipments_retrieve\n\nGate-independent administrative shipment detail including suspended-vendor paid obligations (requires `shipping.shipment.view`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_admin_shipments_assign_tracking",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/assign-tracking/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            "assign-tracking",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_shipments_assign_tracking\n\nAdministrative manual carrier/AWB assignment pre-dispatch (requires `shipping.shipment.track`). Always recorded unverified (`MANUAL`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"carrier_code\": \"{{carrier_code}}\",\n  \"awb_number\": \"{{awb_number}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_admin_shipments_cancel",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/cancel/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            "cancel",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_shipments_cancel\n\nIdempotent administrative pre-dispatch shipment cancellation (requires `shipping.shipment.cancel`). Does not restock inventory or refund payments.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST marketplace_admin_shipments_ready",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/ready/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            "ready",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_shipments_ready\n\nMark a CREATED shipment READY_TO_SHIP (requires `shipping.shipment.manage`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET marketplace_admin_shipments_tracking",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/tracking/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            "tracking",
+            ""
+          ]
+        },
+        "header": [],
+        "description": "marketplace_admin_shipments_tracking\n\nAdministrative tracking event history (requires `shipping.shipment.view`).\nSet record IDs and inputs in a private test environment. Check eligibility before sending."
+      }
+    },
+    {
+      "name": "POST marketplace_admin_shipments_transition",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/transition/",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "admin",
+            "shipments",
+            "{{shipment_id}}",
+            "transition",
+            ""
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "description": "marketplace_admin_shipments_transition\n\nAdministrative operational transition (requires `shipping.shipment.track`). `DELIVERED` remains fail-closed until trusted carrier verification exists.\nSet record IDs and inputs in a private test environment. Check eligibility before sending.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"target_status\": \"PICKED_UP\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Download packing slip",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/pdf"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/packing-slip/"
+      },
+      "response": []
+    },
+    {
+      "name": "Bind existing Shiprocket shipment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/courier-binding/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"pickup_id\": \"00000000-0000-4000-8000-000000000001\",\n  \"provider_order_id\": 10001,\n  \"provider_shipment_id\": 20001,\n  \"awb\": \"{{awb_number}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "List courier notices",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/courier-notices/"
+      },
+      "response": []
+    },
+    {
+      "name": "Apply courier notice",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/shipments/{{shipment_id}}/courier-sync/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"notice_id\": \"00000000-0000-4000-8000-000000000001\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Shiprocket webhook test ping",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "x-api-key",
+            "value": "{{courier_webhook_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/shipping/courier/events/{{courier_account}}/",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"awb\": \"123456\",\n  \"shipment_status_id\": 7\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": []
+    }
+  ]
+}

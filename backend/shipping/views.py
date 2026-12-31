@@ -27,6 +27,7 @@ from .serializers import (
 )
 
 
+# Shipping Index Endpoint
 @extend_schema(exclude=True)
 class ShippingIndexView(APIView):
     """
@@ -34,6 +35,7 @@ class ShippingIndexView(APIView):
     """
     permission_classes = [permissions.AllowAny]
 
+    # GET Handler
     def get(self, request):
         return Response({
             "module": "shipping",
@@ -42,12 +44,14 @@ class ShippingIndexView(APIView):
         })
 
 
+# Shipping Pagination
 class ShippingPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
     max_page_size = 100
 
 
+# Shipping Filter
 class ShippingFilter(filters.BaseFilterBackend):
     """Use the same field definitions for query validation and OpenAPI."""
 
@@ -88,6 +92,7 @@ class ShippingFilter(filters.BaseFilterBackend):
     update=extend_schema(description="Update configuration. Use status actions to change is_active."),
     partial_update=extend_schema(description="Edit selected fields. Use status actions to change is_active."),
 )
+# Shipping Management View Set
 class ShippingManagementViewSet(
     mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
     mixins.UpdateModelMixin, viewsets.GenericViewSet,
@@ -106,6 +111,7 @@ class ShippingManagementViewSet(
         # Keep pagination stable when several records share the same sort value.
         return queryset.order_by(*queryset.query.order_by, "id")
 
+    # Create Record
     def perform_create(self, serializer):
         can_activate = has_permission(
             self.request.user, f"{self.permission_prefix}.activate", self.request
@@ -115,6 +121,7 @@ class ShippingManagementViewSet(
             raise PermissionDenied("Creating an active record requires activation permission.")
         serializer.save(is_active=active)
 
+    # Update Operation
     def update(self, request, *args, **kwargs):
         if isinstance(request.data, Mapping) and "is_active" in request.data:
             raise ValidationError({"is_active": ["Use the activate or deactivate action."]})
@@ -142,6 +149,7 @@ class ShippingManagementViewSet(
         return self._set_status(request, False)
 
 
+# Shipping Zone View Set
 class ShippingZoneViewSet(ShippingManagementViewSet):
     queryset = ShippingZone.objects.all()
     serializer_class = ShippingZoneSerializer
@@ -151,6 +159,7 @@ class ShippingZoneViewSet(ShippingManagementViewSet):
     ordering = ("priority", "name")
 
 
+# Shipping Zone Rule View Set
 class ShippingZoneRuleViewSet(ShippingManagementViewSet):
     queryset = ShippingZoneRule.objects.select_related("zone")
     serializer_class = ShippingZoneRuleSerializer
@@ -171,6 +180,7 @@ class ShippingZoneRuleViewSet(ShippingManagementViewSet):
     ordering_fields = ("country", "state", "city", "postal_code", "created_at", "updated_at")
 
 
+# Shipping Method View Set
 class ShippingMethodViewSet(ShippingManagementViewSet):
     queryset = ShippingMethod.objects.select_related("tax_rate")
     serializer_class = ShippingMethodSerializer
@@ -187,6 +197,7 @@ class ShippingMethodViewSet(ShippingManagementViewSet):
     ordering = ("display_order", "name")
 
 
+# Shipping Rate View Set
 class ShippingRateViewSet(ShippingManagementViewSet):
     queryset = ShippingRate.objects.select_related("zone", "shipping_method")
     serializer_class = ShippingRateSerializer
@@ -214,6 +225,7 @@ _DESTINATION_ERRORS = {
 _CART_ERRORS = {**_DESTINATION_ERRORS, 409: ShippingErrorResponseSerializer, 503: ShippingErrorResponseSerializer}
 
 
+# Customer Shipping Endpoint
 class CustomerShippingView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsActiveCustomer]
 
@@ -270,6 +282,7 @@ class CustomerShippingView(APIView):
         }
 
 
+# Shipping Serviceability Endpoint
 class ShippingServiceabilityView(CustomerShippingView):
     permission_classes = [permissions.AllowAny]
 
@@ -279,6 +292,7 @@ class ShippingServiceabilityView(CustomerShippingView):
         description="Check an inline destination publicly or supply your own saved address_id with JWT. "
                     "Regional COD coverage does not guarantee method availability.",
     )
+    # POST Handler
     def post(self, request):
         serializer = ShippingServiceabilityRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -286,6 +300,7 @@ class ShippingServiceabilityView(CustomerShippingView):
         return Response(ShippingServiceabilityResponseSerializer(result).data)
 
 
+# Shipping Available Methods Endpoint
 class ShippingAvailableMethodsView(CustomerShippingView):
     @extend_schema(
         tags=["Customer shipping"], request=ShippingMethodsRequestSerializer,
@@ -293,6 +308,7 @@ class ShippingAvailableMethodsView(CustomerShippingView):
         description="List methods for a destination or saved address using the live Cart subtotal and "
                     "currency. Set is_cod to filter options and include COD fees.",
     )
+    # POST Handler
     def post(self, request):
         serializer = ShippingMethodsRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -303,6 +319,7 @@ class ShippingAvailableMethodsView(CustomerShippingView):
         return Response(ShippingMethodsResponseSerializer(result).data)
 
 
+# Shipping Quote Endpoint
 class ShippingQuoteView(CustomerShippingView):
     @extend_schema(
         tags=["Customer shipping"], request=ShippingQuoteRequestSerializer,
@@ -310,6 +327,7 @@ class ShippingQuoteView(CustomerShippingView):
         description="Quote one shipping_method_id or shipping_method_code for your current Cart. "
                     "Supply a destination or saved address_id. No stock is reserved.",
     )
+    # POST Handler
     def post(self, request):
         serializer = ShippingQuoteRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

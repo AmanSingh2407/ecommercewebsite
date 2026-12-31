@@ -5,6 +5,7 @@ from orders.models import Order
 from orders.serializers import OrderFinancialSerializer
 
 
+# Checkout Preview Input Serializer
 class CheckoutPreviewInputSerializer(StrictInputSerializer):
     shipping_address_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     billing_address_id = serializers.IntegerField(
@@ -15,6 +16,7 @@ class CheckoutPreviewInputSerializer(StrictInputSerializer):
     payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
 
 
+# Checkout Line Serializer
 class CheckoutLineSerializer(serializers.Serializer):
     product_id = serializers.UUIDField()
     product_name = serializers.CharField()
@@ -27,6 +29,7 @@ class CheckoutLineSerializer(serializers.Serializer):
     line_total = serializers.DecimalField(18, 2, allow_null=True)
 
 
+# Checkout Cart Serializer
 class CheckoutCartSerializer(serializers.Serializer):
     currency = serializers.CharField()
     total_items = serializers.IntegerField()
@@ -40,6 +43,7 @@ class CheckoutCartSerializer(serializers.Serializer):
     items = CheckoutLineSerializer(many=True)
 
 
+# Checkout Address Serializer
 class CheckoutAddressSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     address_type = serializers.CharField()
@@ -50,11 +54,13 @@ class CheckoutAddressSerializer(serializers.Serializer):
     is_default = serializers.BooleanField()
 
 
+# Payment Capability Serializer
 class PaymentCapabilitySerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
     enabled = serializers.BooleanField(help_text="Store capability, subject to shipping eligibility.")
 
 
+# Checkout Init Serializer
 class CheckoutInitSerializer(serializers.Serializer):
     cart = CheckoutCartSerializer()
     addresses = CheckoutAddressSerializer(many=True)
@@ -63,6 +69,7 @@ class CheckoutInitSerializer(serializers.Serializer):
     payment_capabilities = PaymentCapabilitySerializer(many=True)
 
 
+# Checkout Preview Serializer
 class CheckoutPreviewSerializer(serializers.Serializer):
     quotation_token = serializers.CharField(help_text="Opaque signed quotation for the confirmed purchase.")
     quotation_expires_at = serializers.DateTimeField()
@@ -79,6 +86,7 @@ class CheckoutPreviewSerializer(serializers.Serializer):
     checkout_eligible = serializers.BooleanField()
 
 
+# Checkout Error Serializer
 class CheckoutErrorSerializer(serializers.Serializer):
     error_code = serializers.CharField()
     detail = serializers.CharField()

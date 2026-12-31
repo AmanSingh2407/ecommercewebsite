@@ -7,10 +7,12 @@ from orders.serializers import TextField
 from .models import CODCollection, Payment, PaymentAttempt, PaymentWebhookEvent
 
 
+# Empty
 class Empty(StrictInputSerializer):
     pass
 
 
+# Identifier
 class Identifier(s.RegexField):
     def to_internal_value(self, data):
         if not isinstance(data, str):
@@ -18,30 +20,36 @@ class Identifier(s.RegexField):
         return super().to_internal_value(data)
 
 
+# Retry Input
 class RetryInput(StrictInputSerializer):
     idempotency_key = Identifier(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z", max_length=128,
                                 help_text="Reuse this key only for the same operation and payment.")
 
 
+# Initiate Input
 class InitiateInput(RetryInput):
     order_id = s.UUIDField()
 
 
+# Verify Input
 class VerifyInput(StrictInputSerializer):
     razorpay_order_id = Identifier(r"^order_[A-Za-z0-9]{1,90}\Z", trim_whitespace=False)
     razorpay_payment_id = Identifier(r"^pay_[A-Za-z0-9]{1,90}\Z", trim_whitespace=False)
     razorpay_signature = Identifier(r"^[a-f0-9]{64}\Z", trim_whitespace=False, write_only=True)
 
 
+# Reconcile Input
 class ReconcileInput(StrictInputSerializer):
     gateway_payment_id = Identifier(r"^pay_[A-Za-z0-9]{1,90}\Z", required=False,
                                    help_text="Required for ONLINE. Omit for COD.")
 
 
+# Recover Input
 class RecoverInput(StrictInputSerializer):
     gateway_order_id = Identifier(r"^order_[A-Za-z0-9]{1,90}\Z")
 
 
+# Record Input
 class RecordInput(RetryInput):
     collected_amount = s.DecimalField(max_digits=18, decimal_places=2, min_value=0,
                                       help_text="Observed amount, supplied as a decimal string.")
@@ -56,6 +64,7 @@ class RecordInput(RetryInput):
             raise s.ValidationError("Use a decimal string.")
         return value
 
+    # Input Validation
     def validate(self, attrs):
         provided = {"courier_name", "courier_reference"}.intersection(attrs)
         if len(provided) != (2 if attrs["collector_type"] == "COURIER" else 0):
@@ -63,20 +72,24 @@ class RecordInput(RetryInput):
         return attrs
 
 
+# Remittance Input
 class RemittanceInput(StrictInputSerializer):
     remittance_reference = Identifier(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z", max_length=100, required=False)
 
 
+# Reason Input
 class ReasonInput(StrictInputSerializer):
     reason = Identifier(r"^[A-Z][A-Z0-9_]{1,79}\Z", help_text="Non-sensitive reason code.")
 
 
+# Page Query
 class PageQuery(StrictInputSerializer):
     page = s.IntegerField(min_value=1, required=False)
     page_size = s.IntegerField(min_value=1, max_value=100, required=False)
     search = TextField(max_length=80, required=False)
 
 
+# Payment Query
 class PaymentQuery(PageQuery):
     status = s.ChoiceField(choices=Payment.Status.choices, required=False)
     method = s.ChoiceField(choices=Order.PaymentMethod.choices, required=False)
@@ -85,22 +98,26 @@ class PaymentQuery(PageQuery):
                                      "updated_at", "-updated_at"], default="-created_at")
 
 
+# Admin Payment Query
 class AdminPaymentQuery(PaymentQuery):
     reconciliation_required = s.BooleanField(required=False)
 
 
+# Webhook Query
 class WebhookQuery(PageQuery):
     status = s.ChoiceField(choices=PaymentWebhookEvent.Status.choices, required=False)
     event_type = TextField(max_length=100, required=False)
     ordering = s.ChoiceField(choices=["received_at", "-received_at"], default="-received_at")
 
 
+# Attempt Summary
 class AttemptSummary(s.ModelSerializer):
     class Meta:
         model = PaymentAttempt
         fields = ("attempt_number", "status", "created_at", "updated_at")
 
 
+# Payment Summary
 class PaymentSummary(s.ModelSerializer):
     order_id = s.UUIDField()
     order_number = s.CharField(source="order.order_number")
@@ -118,12 +135,14 @@ class PaymentSummary(s.ModelSerializer):
                   "created_at", "updated_at", "expires_at", "attempts", "cod_status", "retry_eligible")
 
 
+# Admin Payment Summary
 class AdminPaymentSummary(PaymentSummary):
     class Meta(PaymentSummary.Meta):
         fields = PaymentSummary.Meta.fields + ("gateway", "gateway_mode", "gateway_order_state",
                                                "reconciliation_required", "last_reconciled_at")
 
 
+# Admin Attempt
 class AdminAttempt(AttemptSummary):
     class Meta(AttemptSummary.Meta):
         fields = AttemptSummary.Meta.fields + ("id", "gateway_payment_id", "observed_amount_minor",
@@ -131,6 +150,7 @@ class AdminAttempt(AttemptSummary):
                   "reconciliation_required")
 
 
+# Admin Payment Detail
 class AdminPaymentDetail(AdminPaymentSummary):
     attempts = AdminAttempt(many=True, read_only=True)
 
@@ -139,6 +159,7 @@ class AdminPaymentDetail(AdminPaymentSummary):
                                                     "reconciliation_reason", "captured_at")
 
 
+# Checkout Configuration
 class CheckoutConfiguration(s.Serializer):
     payment_id = s.UUIDField()
     order_id = s.UUIDField()
@@ -151,6 +172,7 @@ class CheckoutConfiguration(s.Serializer):
     expires_at = s.DateTimeField()
 
 
+# Collection Summary
 class CollectionSummary(s.ModelSerializer):
     class Meta:
         model = CODCollection
@@ -158,23 +180,27 @@ class CollectionSummary(s.ModelSerializer):
                   "collected_at", "verified_at", "reconciled_at")
 
 
+# Collection Detail
 class CollectionDetail(CollectionSummary):
     class Meta(CollectionSummary.Meta):
         fields = CollectionSummary.Meta.fields + ("collection_number", "collection_method",
                 "collector_type", "courier_name", "courier_reference", "remittance_reference", "discrepancy_reason")
 
 
+# Review Result
 class ReviewResult(s.Serializer):
     payment_id = s.UUIDField()
     status = s.ChoiceField(choices=Payment.Status.choices)
     reconciliation_required = s.BooleanField()
 
 
+# Retry Result
 class RetryResult(s.Serializer):
     id = s.UUIDField()
     status = s.ChoiceField(choices=PaymentWebhookEvent.Status.choices)
 
 
+# Event Summary
 class EventSummary(s.ModelSerializer):
     class Meta:
         model = PaymentWebhookEvent
@@ -182,12 +208,14 @@ class EventSummary(s.ModelSerializer):
                   "processing_attempts", "next_retry_at", "processed_at", "error_code")
 
 
+# Event Detail
 class EventDetail(EventSummary):
     class Meta(EventSummary.Meta):
         fields = EventSummary.Meta.fields + ("gateway_order_id", "gateway_payment_id",
                                              "gateway_refund_id", "signature_verified_at", "gateway_created_at")
 
 
+# Payment API Error
 class PaymentAPIError(s.Serializer):
     error_code = s.CharField()
     detail = s.CharField()

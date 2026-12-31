@@ -54,6 +54,7 @@ DEFAULT_MAX_CART_ITEM_QUANTITY = 100
 # Domain Exceptions
 
 
+# Cart Error
 class CartError(ValidationError):
     """Base domain exception for Cart and Wishlist service errors."""
 
@@ -73,6 +74,7 @@ class CartError(ValidationError):
         self.details = details or {}
 
 
+# Invalid Cart User Error
 class InvalidCartUserError(CartError):
     """Raised when the user is unauthenticated, inactive, or not in ACTIVE account status."""
 
@@ -80,6 +82,7 @@ class InvalidCartUserError(CartError):
     http_status = 403
 
 
+# Cart Validation Error
 class CartValidationError(CartError):
     """Raised for invalid quantities, variant requirements, ownership mismatches, or empty cart checkout."""
 
@@ -87,11 +90,13 @@ class CartValidationError(CartError):
     http_status = 400
 
 
+# Cart Capacity Error
 class CartCapacityError(CartValidationError):
     default_code = "cart_full"
     http_status = 409
 
 
+# Cart Item Not Found Error
 class CartItemNotFoundError(CartError):
     """Raised when a requested CartItem does not exist in the customer's cart."""
 
@@ -99,6 +104,7 @@ class CartItemNotFoundError(CartError):
     http_status = 404
 
 
+# Wishlist Item Not Found Error
 class WishlistItemNotFoundError(CartError):
     """Raised when a requested WishlistItem does not exist in the customer's wishlist."""
 
@@ -106,6 +112,7 @@ class WishlistItemNotFoundError(CartError):
     http_status = 404
 
 
+# Product Unavailable Error
 class ProductUnavailableError(CartError):
     """Raised when a product/variant is inactive, lacks valid pricing, or lacks active inventory."""
 
@@ -113,6 +120,7 @@ class ProductUnavailableError(CartError):
     http_status = 400
 
 
+# Insufficient Cart Stock Error
 class InsufficientCartStockError(CartError):
     """Raised when requested or merged quantity exceeds current available inventory."""
 
@@ -123,6 +131,7 @@ class InsufficientCartStockError(CartError):
 # Configuration & Input Helpers
 
 
+# Get Max Cart Item Quantity
 def get_max_cart_item_quantity() -> int:
     """Return configured per-line maximum cart quantity (defaults to 100)."""
     configured = getattr(settings, "MAX_CART_ITEM_QUANTITY", DEFAULT_MAX_CART_ITEM_QUANTITY)
@@ -131,6 +140,7 @@ def get_max_cart_item_quantity() -> int:
     return configured
 
 
+# Validate Active Customer
 def validate_active_customer(user) -> None:
     """Ensure the caller is an authenticated, active, unlocked customer account."""
     if user is None or not getattr(user, "is_authenticated", False):
@@ -150,6 +160,7 @@ def validate_active_customer(user) -> None:
         )
 
 
+# Extract UUID
 def _extract_uuid(value_or_obj, field_name: str) -> UUID:
     """Extract and validate a UUID from a model instance or UUID/string identifier."""
     raw = value_or_obj.pk if hasattr(value_or_obj, "pk") else value_or_obj
@@ -163,6 +174,7 @@ def _extract_uuid(value_or_obj, field_name: str) -> UUID:
         raise CartValidationError({field_name: f"Invalid UUID for '{field_name}'."}) from exc
 
 
+# Validate Quantity
 def _validate_quantity(quantity, *, field_name: str = "quantity") -> int:
     """Validate strict non-boolean integer quantity within [1, MAX_CART_ITEM_QUANTITY]."""
     max_qty = get_max_cart_item_quantity()
@@ -177,6 +189,7 @@ def _validate_quantity(quantity, *, field_name: str = "quantity") -> int:
     return quantity
 
 
+# Get Or Create Cart Locked
 def _get_or_create_cart_locked(user) -> Cart:
     """Fetch and lock the customer's singleton Cart row, handling concurrent first creation."""
     cart = Cart.objects.select_for_update().filter(user=user, status=Cart.Status.ACTIVE).first()
@@ -190,6 +203,7 @@ def _get_or_create_cart_locked(user) -> Cart:
     return Cart.objects.select_for_update().get(user=user, status=Cart.Status.ACTIVE)
 
 
+# Get Or Create Wishlist Locked
 def _get_or_create_wishlist_locked(user) -> Wishlist:
     """Fetch and lock the customer's singleton Wishlist row, handling concurrent first creation."""
     wishlist = Wishlist.objects.select_for_update().filter(user=user).first()
@@ -206,6 +220,7 @@ def _get_or_create_wishlist_locked(user) -> Wishlist:
 # Catalog, Pricing & Stock Resolution Helpers
 
 
+# Resolve Target Objects
 def _resolve_target_objects(
     product_ref,
     variant_ref=None,
@@ -253,6 +268,7 @@ def _resolve_target_objects(
     return product, variant
 
 
+# Product Variant Flags
 def _product_variant_flags(product: Product) -> tuple[bool, bool]:
     """Return (has_any_variants, has_active_variants) in a single query unless prefetched."""
     if hasattr(product, "_prefetched_objects_cache") and "variants" in product._prefetched_objects_cache:
@@ -276,6 +292,7 @@ def _product_has_active_variants(product: Product) -> bool:
     return has_active
 
 
+# Resolve Unit Pricing Breakdown
 def _resolve_unit_pricing_breakdown(
     *,
     product: Product,
@@ -307,6 +324,7 @@ def _resolve_unit_pricing_breakdown(
     return serialize_product_price(matched, store_settings=store_settings, include_inactive=False)
 
 
+# Image Sort Key
 def _image_sort_key(img, *, prefer_product_level: bool = False) -> tuple:
     """Deterministic ordering key matching Catalog's primary/display_order/recency priority."""
     created_ts = img.created_at.timestamp() if getattr(img, "created_at", None) else 0.0
@@ -320,6 +338,7 @@ def _image_sort_key(img, *, prefer_product_level: bool = False) -> tuple:
     )
 
 
+# Select Thumbnail Name From Maps
 def _select_thumbnail_name_from_maps(
     *,
     product_id: UUID,
@@ -344,6 +363,7 @@ def _select_thumbnail_name_from_maps(
     return None
 
 
+# Load Images For Products
 def _load_images_for_products(
     product_ids: set[UUID],
 ) -> tuple[dict[UUID, list[ProductImage]], dict[UUID, list[ProductImage]]]:
@@ -368,6 +388,7 @@ def _load_images_for_products(
     return product_images_map, variant_images_map
 
 
+# Validate Target For Cart Mutation
 def _validate_target_for_cart_mutation(
     *,
     product: Product,
@@ -431,6 +452,7 @@ def _validate_target_for_cart_mutation(
     return stock_info
 
 
+# Format Cart Line Stock Status
 def _format_cart_line_stock_status(
     *,
     avail_entry: dict | None,
@@ -496,6 +518,7 @@ def _format_cart_line_stock_status(
     }
 
 
+# Compute Line Monetary Totals
 def _compute_line_monetary_totals(unit_pricing: dict, quantity: int) -> dict:
     """Compute exact 2-decimal line totals guaranteeing line_subtotal + line_tax_amount == line_total."""
     qty_dec = Decimal(quantity)
@@ -513,6 +536,7 @@ def _compute_line_monetary_totals(unit_pricing: dict, quantity: int) -> dict:
     }
 
 
+# Build Cart Summary Dict
 def _build_cart_summary_dict(
     cart: Cart | None,
     *,
@@ -540,6 +564,8 @@ def _build_cart_summary_dict(
             "updated_at": None,
         }
 
+    # Fetch line items with related catalog metadata in one query; compute totals
+    # from live catalog pricing without mutating persisted cart rows.
     items = list(
         cart.items.select_related("product", "product__category", "product__brand", "variant")
         .order_by("created_at", "id")
@@ -562,6 +588,8 @@ def _build_cart_summary_dict(
             "updated_at": cart.updated_at,
         }
 
+    # Batch-load variant metadata for product-level wishlist entries to flag
+    # unavailable items without issuing per-item queries.
     all_product_ids = {item.product_id for item in items}
     simple_product_ids = {item.product_id for item in items if item.variant_id is None}
     variant_ids = {item.variant_id for item in items if item.variant_id is not None}
@@ -736,6 +764,7 @@ def _build_cart_summary_dict(
     }
 
 
+# Build Wishlist Dict
 def _build_wishlist_dict(
     wishlist: Wishlist | None,
     *,
@@ -771,6 +800,8 @@ def _build_wishlist_dict(
             "updated_at": wishlist.updated_at,
         }
 
+    # Batch-load variant metadata for product-level wishlist entries to flag
+    # unavailable items without issuing per-item queries.
     all_product_ids = {item.product_id for item in items}
     product_level_ids = {item.product_id for item in items if item.variant_id is None}
     item_variant_ids = {item.variant_id for item in items if item.variant_id is not None}
@@ -935,6 +966,17 @@ def _build_wishlist_dict(
     }
 
 
+# Assert Legacy Cart Scope
+def _assert_legacy_cart_scope(cart: Cart | None) -> None:
+    """Fail closed if a cart contains marketplace VendorOffer items."""
+    if cart is not None and CartItem.objects.filter(cart=cart, offer__isnull=False).exists():
+        raise CartValidationError(
+            {"cart": "Cart contains marketplace offer items and cannot be used with legacy cart or checkout operations."},
+            code="mixed_cart_scope",
+        )
+
+
+# Upsert Cart Line Locked
 def _upsert_cart_line_locked(
     *,
     cart: Cart,
@@ -945,10 +987,11 @@ def _upsert_cart_line_locked(
     category_map: dict | None = None,
 ) -> CartItem:
     """Lock target CartItem row (if present), validate merged stock/limits, and persist."""
+    _assert_legacy_cart_scope(cart)
     existing_qs = (
         CartItem.objects.select_for_update(of=("self",))
         .select_related("variant")
-        .filter(cart=cart, product=product)
+        .filter(cart=cart, product=product, offer__isnull=True)
     )
     if variant is not None:
         existing_qs = existing_qs.filter(variant=variant)
@@ -988,6 +1031,7 @@ def _upsert_cart_line_locked(
 # Public Cart Services
 
 
+# Digest
 def _digest(token):
     try:
         value = UUID(str(token))
@@ -1002,6 +1046,7 @@ def _deadline():
     return timezone.now() + timedelta(days=settings.CART_GUEST_TTL_DAYS)
 
 
+# Resolve Cart
 def _resolve_cart(user, token, *, lock=True):
     carts = Cart.objects.filter(status=Cart.Status.ACTIVE)
     if lock:
@@ -1020,12 +1065,15 @@ def _resolve_cart(user, token, *, lock=True):
     return cart
 
 
+# Get Cart Summary
 def get_cart_summary(*, user, guest_token=None) -> dict:
     """Read-only retrieval of the customer's live-calculated Cart summary."""
     cart = _resolve_cart(user, guest_token, lock=False)
+    _assert_legacy_cart_scope(cart)
     return _build_cart_summary_dict(cart)
 
 
+# Cart Item Addition & Stock Check
 @transaction.atomic
 def add_to_cart(*, user, guest_token=None, product, variant=None, quantity: int = 1) -> dict:
     """Add product or variant to the customer's Cart, merging matching lines atomically."""
@@ -1067,6 +1115,7 @@ def add_to_cart(*, user, guest_token=None, product, variant=None, quantity: int 
     return summary
 
 
+# Update Cart Item Quantity
 @transaction.atomic
 def update_cart_item_quantity(*, user, guest_token=None, item_id, quantity: int) -> dict:
     """Set exact quantity on an existing CartItem owned by the authenticated customer."""
@@ -1080,7 +1129,7 @@ def update_cart_item_quantity(*, user, guest_token=None, item_id, quantity: int)
     cart_item = (
         CartItem.objects.select_for_update(of=("self",))
         .select_related("product", "product__category", "product__brand", "variant")
-        .filter(pk=target_item_id, cart=cart)
+        .filter(pk=target_item_id, cart=cart, offer__isnull=True)
         .first()
     )
     if cart_item is None:
@@ -1108,6 +1157,7 @@ def update_cart_item_quantity(*, user, guest_token=None, item_id, quantity: int)
     )
 
 
+# Remove Cart Item
 @transaction.atomic
 def remove_cart_item(*, user, guest_token=None, item_id) -> dict:
     """Remove a single CartItem owned by the customer without touching Inventory."""
@@ -1119,7 +1169,7 @@ def remove_cart_item(*, user, guest_token=None, item_id) -> dict:
 
     cart_item = (
         CartItem.objects.select_for_update(of=("self",))
-        .filter(pk=target_item_id, cart=cart)
+        .filter(pk=target_item_id, cart=cart, offer__isnull=True)
         .first()
     )
     if cart_item is None:
@@ -1130,11 +1180,13 @@ def remove_cart_item(*, user, guest_token=None, item_id) -> dict:
     return _build_cart_summary_dict(cart)
 
 
+# Clear Cart
 @transaction.atomic
 def clear_cart(*, user, guest_token=None) -> dict:
     """Delete all items from the customer's persistent Cart (safe during Checkout completion)."""
     cart = _resolve_cart(user, guest_token)
     if cart is not None:
+        _assert_legacy_cart_scope(cart)
         # Canonical lock order: Cart -> CartItem (ordered deterministically by pk).
         locked_item_ids = list(
             cart.items.select_for_update(of=("self",))
@@ -1147,12 +1199,14 @@ def clear_cart(*, user, guest_token=None) -> dict:
     return _build_cart_summary_dict(cart)
 
 
+# Validate Cart For Checkout
 @transaction.atomic
 def validate_cart_for_checkout(*, user) -> dict:
     """Transactionally lock and revalidate all Cart items live before Checkout reservation."""
     validate_active_customer(user)
     cart = Cart.objects.select_for_update().filter(user=user, status=Cart.Status.ACTIVE).first()
     if cart is not None:
+        _assert_legacy_cart_scope(cart)
         # Canonical lock order: Cart -> CartItem (ordered deterministically by pk).
         list(
             cart.items.select_for_update(of=("self",))
@@ -1164,6 +1218,7 @@ def validate_cart_for_checkout(*, user) -> dict:
     return validate_checkout_summary(summary)
 
 
+# Validate Checkout Summary
 def validate_checkout_summary(summary: dict) -> dict:
     """Validate a server-built cart summary without taking locks or performing writes."""
     if not summary["items"]:
@@ -1199,6 +1254,7 @@ def validate_checkout_summary(summary: dict) -> dict:
 # Public Wishlist Services
 
 
+# Get Wishlist
 def get_wishlist(*, user) -> dict:
     """Read-only retrieval of the customer's live Wishlist items."""
     validate_active_customer(user)
@@ -1206,6 +1262,7 @@ def get_wishlist(*, user) -> dict:
     return _build_wishlist_dict(wishlist)
 
 
+# Add To Wishlist
 @transaction.atomic
 def add_to_wishlist(*, user, product, variant=None) -> dict:
     """Idempotently save an active product (or variant) to the customer's Wishlist."""
@@ -1261,6 +1318,7 @@ def add_to_wishlist(*, user, product, variant=None) -> dict:
     }
 
 
+# Remove Wishlist Item
 @transaction.atomic
 def remove_wishlist_item(*, user, item_id) -> dict:
     """Remove a single WishlistItem owned by the authenticated customer."""
@@ -1284,6 +1342,7 @@ def remove_wishlist_item(*, user, item_id) -> dict:
     return _build_wishlist_dict(wishlist)
 
 
+# Move Wishlist Item To Cart
 @transaction.atomic
 def move_wishlist_item_to_cart(
     *,
@@ -1361,11 +1420,14 @@ def move_wishlist_item_to_cart(
     }
 
 
+# Guest-to-Customer Cart Merge on Login
 @transaction.atomic
 def merge_guest_cart(*, user, guest_token):
     validate_active_customer(user)
     customer = _get_or_create_cart_locked(user)
     guest = _resolve_cart(None, guest_token)
+    _assert_legacy_cart_scope(customer)
+    _assert_legacy_cart_scope(guest)
     lines = list(CartItem.objects.select_for_update(of=("self",))
                  .filter(cart__in=[customer, guest]).select_related("product", "variant")
                  .order_by("cart_id", "pk"))
@@ -1403,6 +1465,7 @@ def merge_guest_cart(*, user, guest_token):
     return {"items": report, "cart": _build_cart_summary_dict(customer)}
 
 
+# Expire Guest Carts
 @transaction.atomic
 def expire_guest_carts(*, batch_size=500):
     now = timezone.now()

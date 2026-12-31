@@ -14,6 +14,7 @@ from orders.tests import Fixtures
 from .models import CODCollection, Payment, PaymentAttempt, PaymentWebhookEvent, Refund
 
 
+# Financial Evidence Tests
 class FinancialEvidenceTests(Fixtures, TestCase):
     def setUp(self):
         super().setUp()
@@ -41,7 +42,7 @@ class FinancialEvidenceTests(Fixtures, TestCase):
         row._save_financial_state()
         return row
 
-    def refund(self, attempt, **changes):
+    def refund(self, attempt, /, **changes):
         fields = dict(payment=attempt.payment, attempt=attempt, refund_number="refund-1", channel="ORIGINAL_GATEWAY",
                       gateway="razorpay", gateway_mode="TEST", amount=Decimal("10"), amount_minor=1000,
                       currency=attempt.observed_currency, reason_code="RETURN", reason="Returned item",

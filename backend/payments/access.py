@@ -2,7 +2,7 @@
 from django.db.models import Exists, F, OuterRef, Q, Value
 from django.utils import timezone
 
-from orders.models import OrderItem
+from orders.models import OrderItem, OrderScope
 from . import services, settlement
 from .gateway_orders import MAX_RETRY_ATTEMPTS
 from .gateways.exceptions import GatewayError
@@ -10,6 +10,7 @@ from .gateways.registry import get_gateway, get_verification_gateway
 from .models import Payment, PaymentAttempt, PaymentWebhookEvent, Refund
 
 
+# Retry Condition
 def _retry_condition():
     try:
         gateway = get_gateway()
@@ -29,8 +30,11 @@ def _retry_condition():
             & ~Exists(Refund.objects.filter(payment_id=OuterRef("pk"))) & ~Exists(invalid_holds))
 
 
+# Payments For
 def payments_for(actor, *, admin=False, detail=False):
-    rows = Payment.objects.select_related("order", "cod_collection").prefetch_related("attempts")
+    rows = Payment.objects.select_related("order", "cod_collection").prefetch_related("attempts").filter(
+        order__order_scope=OrderScope.LEGACY,
+    )
     if admin:
         settlement._staff(actor, "payment.view")
         if detail:
@@ -40,11 +44,13 @@ def payments_for(actor, *, admin=False, detail=False):
     return rows.annotate(retry_eligible=_retry_condition())
 
 
+# Events For
 def events_for(actor):
     settlement._staff(actor, "webhook.view")
     return PaymentWebhookEvent.objects.filter(gateway="razorpay", gateway_mode="TEST")
 
 
+# Filtered
 def filtered(rows, params, *, events=False):
     fields = ("status", "event_type") if events else ("method", "status", "order_id", "reconciliation_required")
     rows = rows.filter(**{key: params[key] for key in fields if key in params})
@@ -56,6 +62,7 @@ def filtered(rows, params, *, events=False):
     return rows.order_by(params["ordering"], "pk")
 
 
+# Review
 def review(*, payment, actor, recover=False, **inputs):
     settlement._staff(actor, "transaction.reconcile")
     if recover:

@@ -11,6 +11,7 @@ from cart.views import (
 
 app_name = "wishlist"
 
+# Cart URL Routes
 urlpatterns = [
     path("", WishlistView.as_view(), name="wishlist-detail"),
     path("items/", WishlistItemsView.as_view(), name="wishlist-item-add"),

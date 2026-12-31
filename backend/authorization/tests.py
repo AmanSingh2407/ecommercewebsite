@@ -28,6 +28,7 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 
+# Role Model Unit Test Case
 class RoleModelUnitTestCase(SimpleTestCase):
     """
     Tests for Role model validation and system role deletion protection.
@@ -51,6 +52,7 @@ class RoleModelUnitTestCase(SimpleTestCase):
         self.assertEqual(role.code, "test_role")
 
 
+# Permission Model Unit Test Case
 class PermissionModelUnitTestCase(SimpleTestCase):
     """
     Tests for Permission model formatting and representation.
@@ -80,6 +82,7 @@ class PermissionModelUnitTestCase(SimpleTestCase):
         self.assertEqual(perm.action, "view")
 
 
+# User Role Assignment Unit Test Case
 class UserRoleAssignmentUnitTestCase(SimpleTestCase):
     """
     Tests for UserRoleAssignment expiration and effectiveness properties.
@@ -122,6 +125,7 @@ class UserRoleAssignmentUnitTestCase(SimpleTestCase):
         self.assertFalse(assignment.is_effective)
 
 
+# RBAC Security Services Test Case
 class RBACSecurityServicesTestCase(SimpleTestCase):
     """
     Tests for authorization services, Store Owner protections, and permission checks.
@@ -157,6 +161,7 @@ class RBACSecurityServicesTestCase(SimpleTestCase):
             check_scope(self.user, role)
 
 
+# Drf Permission Classes Test Case
 class DRFPermissionClassesTestCase(SimpleTestCase):
     """
     Tests for HasDynamicPermission, HasAnyRole, and IsStoreOwner DRF permission classes.
@@ -204,6 +209,7 @@ class DRFPermissionClassesTestCase(SimpleTestCase):
             self.assertFalse(perm_class.has_permission(self.request, self.view))
 
 
+# Role Assignment Expiry DB Test Case
 class RoleAssignmentExpiryDBTestCase(TestCase):
     """
     Database-backed integration tests for role and permission expiry logic:
