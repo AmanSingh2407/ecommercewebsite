@@ -1,4 +1,0 @@
-# Compatibility entry point (BCA-3).
-# Canonical direct dependencies: requirements.in
-# Canonical pinned lockfile (used by Dockerfile): requirements.lock
--r requirements.lock

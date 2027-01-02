@@ -1,85 +1,53 @@
-# 1. Secret Keys & Environment Variables
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Production build
+build/
+dist/
+
+# Environment variables
 .env
-.env.*
-!.env.example
+.env.local
+.env.development
+.env.production
+.env.test
+.env.*.local
 
-# 2. Python Virtual Environment
-venv/
-env/
-.venv/
-backend/venv/
-
-
-# 3. Bytecode & Cache
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-*/__pycache__/
-
-
-# 4. Local Databases & Logs
-*.sqlite3
-db.sqlite3
-backend/db.sqlite3
+# Logs
+logs/
 *.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
+# Testing
+coverage/
 
-# 5. Media & Uploaded User Content
-media/
-brands/
-products/
-backend/media/
-backend/brands/
-backend/products/
+# Deployment
+.vercel/
 
-
-# 6. Static files collected
-staticfiles/
-backend/staticfiles/
-
-
-# 7. IDE & OS files
-.vscode/
-.idea/
+# OS generated files
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# 8. Reviewed environment templates and local credentials
-!.env.docker.example
-*.pem
-*.key
-*.p12
-*.pfx
-*.jks
-*.ppk
-id_rsa
-id_ed25519
-credentials.json
-service-account*.json
-.aws/
+# Editor settings
+.vscode/
+.idea/
 
-# 9. Backups, local databases and runtime artifacts
-/backups/
-*.dump
-*.backup
-*.sql.gz
-*.sql.bz2
-*.sqlite
-*.db
-*.sqlite3-*
-*.sqlite-*
-*.db-*
-*.log.[0-9]*
-.coverage
-htmlcov/
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
 
-# 10. Local Postman environments
-*.postman_environment.json
-!*.postman_environment.example.json
+# Cache
+.cache/
+.parcel-cache/
 
-# 11. Temporary validation databases, diagnostics and scratch settings
-.com1-validation-pg/
-.phase4g-diag/
-mv*_local.py
-mv*_isolated.py
+# Temporary files
+*.tmp
+*.temp

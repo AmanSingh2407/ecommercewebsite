@@ -1,3 +1,0 @@
-"""
-Reports & Analytics application.
-"""
