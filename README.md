@@ -2,15 +2,15 @@
 
 | Part | Location | Stack |
 |---|---|---|
-| Frontend | repository root (`app/`, `components/`, `lib/`, `public/`) | Next.js, React, Tailwind CSS |
+| Frontend | `frontend/` (`app/`, `components/`, `lib/`, `public/`) | Next.js, React, Tailwind CSS |
 | Backend | `backend/` | Django, Django REST Framework, PostgreSQL |
 | Documentation | `docs/` | API guides, architecture, testing |
 
 ## Run both together
 
 1. Start the backend on port 8000 (see [Local Docker Setup](#local-docker-setup) below).
-2. In the repository root, copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
-3. Run `npm install`, then `npm run dev`, and open http://localhost:3000.
+2. In `frontend/`, copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
+3. Run `cd frontend && npm install && npm run dev`, and open http://localhost:3000.
 
 The browser calls `/api/...` on port 3000 and `next.config.js` forwards it to the backend on port 8000. Keep `NEXT_PUBLIC_API_BASE_URL=/api/v1`: the backend sends no CORS headers, so direct calls from the browser are blocked.
 
@@ -75,7 +75,32 @@ Check `package.json` for exact dependency versions and scripts.
 High-level structure visible in the shared screenshots:
 
 ```text
-styla-next/
+Ecommerce/
+├── frontend/                  # Next.js storefront & UI
+│   ├── app/
+│   ├── components/
+│   ├── lib/
+│   ├── public/
+│   ├── Dockerfile
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── jsconfig.json
+│   ├── next.config.js
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── postcss.config.js
+│   └── tailwind.config.js
+├── backend/                   # Django + DRF + PostgreSQL API
+├── docs/                      # Shared project documentation
+├── start-local.bat            # Windows local launcher
+├── .gitignore
+└── README.md
+```
+
+Frontend source layout inside `frontend/`:
+
+```text
+frontend/
 ├── app/
 │   ├── about/
 │   ├── cancellation-policy/
@@ -167,12 +192,13 @@ cd styla-next
 #### 2. Install dependencies
 
 ```bash
+cd frontend
 npm install
 ```
 
 #### 3. Configure environment variables
 
-Create a `.env.local` file in the project root if required by your application or backend integration. Environment files are ignored by Git; only a placeholder-only `.env.example` is allowed to be tracked.
+Create a `frontend/.env.local` file if required by your application or backend integration. Environment files are ignored by Git; only a placeholder-only `.env.example` is allowed to be tracked.
 
 Example placeholders only (use the exact variable names expected by your code):
 
@@ -253,7 +279,11 @@ The project has previously been hosted on Vercel. To update the existing deploym
 3. Check the latest deployment and build logs.
 4. If automatic deployment did not start, use **Redeploy** from the relevant deployment.
 
-Check the existing project's framework preset, root directory, build command, and environment variables rather than creating a duplicate project.
+Check the existing project's framework preset, **root directory (`frontend`)**, build command, and environment variables rather than creating a duplicate project.
+
+For Docker deployments, build each service from its own folder:
+- **Frontend:** `docker build -t styla-frontend ./frontend`
+- **Backend:** `docker compose --env-file .env.docker up --build -d` (from `backend/`)
 
 ### Development Notes
 
